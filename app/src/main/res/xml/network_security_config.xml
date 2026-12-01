@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- User-configured legacy portals may require HTTP. App network clients and
-         the portal WebView enforce the runtime host/scheme boundary. -->
-    <base-config cleartextTrafficPermitted="true" />
+    <!-- Disallow cleartext traffic by default; only the BUPT portal requires HTTP. -->
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">my.bupt.edu.cn</domain>
+    </domain-config>
 </network-security-config>
