@@ -8,6 +8,7 @@ import android.os.SystemClock;
 import android.webkit.CookieManager;
 import org.campusreader.auth.CampusApplication;
 import org.campusreader.notices.*;
+import org.campusreader.plugin.host.NoticeEventPublisher;
 import org.campusreader.portal.CampusPortalParser;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -51,6 +52,7 @@ public final class CampusSyncEngine {
         NotificationHistory.refresh(context,result,background);
         if(!background&&(result.status==Status.SUCCESS||result.status==Status.PARTIAL))ReaderNotifications.noteForegroundBaseline(context,profile);
         if(profile!=null&&profile.equals(currentProfile())&&!result.insertedKeys.isEmpty())AiAutoSummaries.enqueueNew(context,profile,result.insertedKeys);
+        if(profile!=null&&!result.insertedKeys.isEmpty())NoticeEventPublisher.publishNew(context,profile,result.insertedKeys);
         return result;
     }
     private static Result performSync(Context context,String profile,CampusPortalParser.MoreRequest request,boolean background,CancelCheck cancel,ProgressListener progress){

@@ -11,3 +11,7 @@ include ':app', ':campus-auth', ':campus-extension', ':campus-portal'
 include ':checks'
 
 include ':campus-config'
+
+include ':campus-plugin-api'
+
+include ':campus-plugin-runtime'

@@ -10,15 +10,20 @@ android {
         // Initial vendor-SDK proof build follows the supplied Demo's target.
         // Raising targetSdk requires validating the vendor native tunnel lifecycle.
         targetSdk 30
-        versionCode 15
-        versionName '0.9.1-campus'
+        versionCode 16
+        versionName '0.10.0-campus'
         ndk { abiFilters 'arm64-v8a' }
     }
     buildTypes {
-        debug { minifyEnabled false }
+        debug {
+            minifyEnabled false
+            // Screenshots unlocked across the app at the owner's request (2026-11-17).
+            resValue 'bool', 'allow_screen_capture', 'true'
+        }
         release {
             minifyEnabled false
             vcsInfo.include false
+            resValue 'bool', 'allow_screen_capture', 'true'
         }
         personal {
             initWith release
@@ -36,7 +41,7 @@ android {
     testOptions {
         unitTests.includeAndroidResources = true
         unitTests.all {
-            systemProperty 'campus.captureAllowed', name == 'testPersonalUnitTest'
+            systemProperty 'campus.captureAllowed', true
             systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
             jvmArgs '--add-opens=java.base/java.lang=ALL-UNNAMED', '--add-opens=java.base/java.util=ALL-UNNAMED',
                     '--add-opens=java.base/java.io=ALL-UNNAMED', '--add-opens=java.base/java.net=ALL-UNNAMED',
@@ -68,6 +73,8 @@ dependencies {
     implementation project(':campus-config')
     implementation project(':campus-extension')
     implementation project(':campus-portal')
+    implementation project(':campus-plugin-api')
+    implementation project(':campus-plugin-runtime')
     implementation 'org.jsoup:jsoup:1.23.2'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'com.tom-roush:pdfbox-android:2.0.27.0'

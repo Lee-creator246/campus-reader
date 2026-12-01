@@ -265,7 +265,7 @@ public class ReaderActivity extends Activity {
         options.findViewById(R.id.reader_item_settings).setOnClickListener(v->{popup.dismiss();showLocalReadingActions();});
         popup.showAtLocation(getWindow().getDecorView(),Gravity.TOP|Gravity.END,dp(8),dp(80));
     }
-    private void showLocalReadingActions(){new AlertDialog.Builder(this).setTitle("阅读设置").setItems(new String[]{"刷新通知","搜索与标签筛选","清除当前筛选","阅读与缓存设置"},(d,i)->{if(i==0)refresh(false);else if(i==1)showFilterDialog();else if(i==2){filter=0;clearFilters();}else openSettings();}).setNegativeButton("返回",null).show();}
+    private void showLocalReadingActions(){new AlertDialog.Builder(this).setTitle("阅读设置").setItems(new String[]{"刷新通知","搜索与标签筛选","清除当前筛选","阅读与缓存设置","插件中心"},(d,i)->{if(i==0)refresh(false);else if(i==1)showFilterDialog();else if(i==2){filter=0;clearFilters();}else if(i==3)openSettings();else openPluginCenter();}).setNegativeButton("返回",null).show();}
     private void markDisplayedRead(){
         List<NoticeKey> keys=new ArrayList<>();for(CachedNotice row:rows)if(!row.read)keys.add(row.content.key);
         if(keys.isEmpty()){Toast.makeText(this,"当前列表没有未读文章",Toast.LENGTH_SHORT).show();return;}
@@ -324,6 +324,7 @@ public class ReaderActivity extends Activity {
         drawerItem(drawerPanel,"refresh","刷新与提醒记录",false,()->startActivity(new Intent(this,NotificationHistoryActivity.class).putExtra(NotificationHistoryActivity.EXTRA_PROFILE,profile)));
         drawerItem(drawerPanel,"summary","AI 摘要服务",false,()->startActivity(new Intent(this,AiSettingsActivity.class).putExtra(AiSettingsActivity.EXTRA_PROFILE,profile)));
         drawerItem(drawerPanel,"book","政策资料库",false,()->startActivity(new Intent(this,PolicyLibraryActivity.class).putExtra("profile",profile)));
+        drawerItem(drawerPanel,"grid","插件中心",false,()->openPluginCenter());
         drawerSection(drawerPanel,"订阅");drawerItem(drawerPanel,"feed","校内通知",CampusPortalParser.SOURCE.equals(source)&&filter!=2&&!priorityOnly&&libraryFilter.tags.isEmpty()&&!sourceTitle.equals("全部校内通知"),()->selectSource(CampusPortalParser.SOURCE,"校内通知",0));for(Subscription subItem:subscriptions)drawerItem(drawerPanel,"feed",subItem.title,RssParser.source(subItem.url).equals(source),()->selectSource(RssParser.source(subItem.url),subItem.title,0));drawerItem(drawerPanel,"link","添加 / 管理订阅",false,()->subscriptionMenu());
         drawerSection(drawerPanel,"标签");LinearLayout tagsPanel=column();drawerPanel.addView(tagsPanel);drawerItem(drawerPanel,"tag","管理标签",false,()->manageTags());
         drawerSection(drawerPanel,"校园访问");connectionStatus=text("",12,MUTED);connectionStatus.setPadding(dp(16),0,dp(16),dp(8));drawerPanel.addView(connectionStatus);
@@ -422,12 +423,9 @@ public class ReaderActivity extends Activity {
                     });
                 } else {
                     if(subscription==null)throw new IOException("Subscription no longer exists");
-                    ReaderHttp.Response response=ReaderHttp.get(subscription.url,5*1024*1024,false);
-                    if(response.status!=200)throw new IOException("Feed HTTP "+response.status);
-                    RssParser.Feed feed=RssParser.parse(subscription.url,response.url,response.text());
-                    try(CampusNoticeStore store=new CampusNoticeStore(this,p)){store.upsert(feed.items,System.currentTimeMillis());}
+                    BuiltinRssSource.Refresh refresh=BuiltinRssSource.refreshOnce(this,p,subscription.url,subscription.title);
                     ImageCacheMaintenance.prune(this,p);
-                    refreshUi(requestId,p,()->message("订阅已更新 "+feed.items.size()+" 篇；阅读状态与标签保留。"));
+                    refreshUi(requestId,p,()->message("订阅已更新 "+refresh.itemCount+" 篇；阅读状态与标签保留。"));
                 }
             }catch(Exception error){refreshUi(requestId,p,()->message("更新未完成，请检查网络或登录；已缓存内容仍可阅读。"));}
             finally{refreshUi(requestId,p,()->{busy=false;refreshMessage="";updateBusy();if(!detailVisible)loadCache();drainPortalRefresh();});}
@@ -545,6 +543,7 @@ public class ReaderActivity extends Activity {
         new DatePickerDialog(this,(date,y,m,d)->{chosen.set(Calendar.YEAR,y);chosen.set(Calendar.MONTH,m);chosen.set(Calendar.DAY_OF_MONTH,d);new TimePickerDialog(this,(time,h,minute)->{chosen.set(Calendar.HOUR_OF_DAY,h);chosen.set(Calendar.MINUTE,minute);chosen.set(Calendar.SECOND,0);chosen.set(Calendar.MILLISECOND,0);long when=chosen.getTimeInMillis();worker.execute(()->{boolean saved=NoticeReminders.schedule(this,p,cached.content.key,when);runOnUiThread(()->{if(!isDestroyed()&&p.equals(profile))Toast.makeText(this,saved?"已设置时间提醒，实际到达可能受系统省电影响":"提醒未保存，请选择未来一年内的时间（最多50条）",Toast.LENGTH_LONG).show();});});},chosen.get(Calendar.HOUR_OF_DAY),chosen.get(Calendar.MINUTE),true).show();},chosen.get(Calendar.YEAR),chosen.get(Calendar.MONTH),chosen.get(Calendar.DAY_OF_MONTH)).show();
     }
     private void openSettings(){startActivity(new Intent(this,ReaderSettingsActivity.class).putExtra("profile",profile));}
+    private void openPluginCenter(){startActivity(new Intent(this,PluginCenterActivity.class).putExtra(PluginCenterActivity.EXTRA_PROFILE,profile));}
     private EditText input(LinearLayout page,String label,String value){page.addView(text(label,15,INK));EditText edit=new EditText(this);edit.setText(value);edit.setSingleLine(false);edit.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});page.addView(edit);return edit;}
     private void showFilterDialog(){final String p=profile;final int token=generation;worker.execute(()->{try(CampusNoticeStore store=new CampusNoticeStore(this,p)){List<NoticeTag> tags=store.listTags();ui(token,()->{
         LinearLayout page=column();page.setPadding(dp(16),dp(4),dp(16),dp(4));ScrollView scroll=new ScrollView(this);scroll.addView(page);
@@ -637,8 +636,8 @@ public class ReaderActivity extends Activity {
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("添加本地 RSS / Atom 订阅").setView(input).setPositiveButton("验证并添加",null).setNegativeButton("取消",null).create();dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String url=input.getText().toString().trim();try{if(!url.startsWith("https://"))throw new IOException();ReaderHttp.checked(url,false);}catch(Exception e){input.setError("请输入完整 HTTPS 订阅地址");return;}
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);final String p=profile;final int token=generation;
-            network.execute(()->{try{ReaderHttp.Response response=ReaderHttp.get(url,5*1024*1024,false);if(response.status!=200)throw new IOException();RssParser.Feed feed=RssParser.parse(url,response.url,response.text());try(CampusNoticeStore store=new CampusNoticeStore(this,p)){store.upsert(feed.items,System.currentTimeMillis());}
-                ui(token,()->{Subscription found=subscription(RssParser.source(url));if(found==null)subscriptions.add(new Subscription(url,feed.title));saveSubscriptions();source=RssParser.source(url);sourceTitle=feed.title;priorityOnly=false;filter=0;generation++;dialog.dismiss();showList();message("本地订阅已添加；阅读状态保存在本机。");});
+            network.execute(()->{try{BuiltinRssSource.Refresh refresh=BuiltinRssSource.refreshOnce(this,p,url,null);
+                ui(token,()->{Subscription found=subscription(RssParser.source(url));if(found==null)subscriptions.add(new Subscription(url,refresh.feedTitle));saveSubscriptions();source=RssParser.source(url);sourceTitle=refresh.feedTitle;priorityOnly=false;filter=0;generation++;dialog.dismiss();showList();message("本地订阅已添加；阅读状态保存在本机。");});
             }catch(Exception e){ui(token,()->{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);input.setError("无法读取有效 RSS / Atom，请检查地址与网络");});}});
         });
     }

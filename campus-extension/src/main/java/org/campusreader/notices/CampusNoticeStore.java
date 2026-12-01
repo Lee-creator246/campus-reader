@@ -25,7 +25,7 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
         public final int insertedUnreadCount;
         UpsertResult(List<NoticeKey> keys){insertedKeys=Collections.unmodifiableList(new ArrayList<>(keys));insertedUnreadCount=keys.size();}
     }
-    public CampusNoticeStore(Context context,String localProfileId){super(context.getApplicationContext(),databaseName(localProfileId),null,3);}
+    public CampusNoticeStore(Context context,String localProfileId){super(context.getApplicationContext(),databaseName(localProfileId),null,4);}
     @Override public void onConfigure(SQLiteDatabase db){db.setForeignKeyConstraintsEnabled(true);}
     @Override public void onCreate(SQLiteDatabase db){
         db.execSQL("CREATE TABLE campus_notices (source TEXT NOT NULL,stable_id TEXT NOT NULL,title TEXT NOT NULL,published_ms INTEGER NOT NULL,body_html TEXT NOT NULL,original_url TEXT NOT NULL,images_json TEXT NOT NULL,attachments_json TEXT NOT NULL,is_read INTEGER NOT NULL DEFAULT 0 CHECK(is_read IN (0,1)),is_later INTEGER NOT NULL DEFAULT 0 CHECK(is_later IN (0,1)),refreshed_ms INTEGER NOT NULL,body_cached INTEGER NOT NULL DEFAULT 0 CHECK(body_cached IN (0,1)),body_text TEXT NOT NULL DEFAULT '',body_bytes INTEGER NOT NULL DEFAULT 0,read_at_ms INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(source,stable_id))");
@@ -33,6 +33,7 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE campus_connections (source TEXT PRIMARY KEY NOT NULL,state TEXT NOT NULL CHECK(state IN ('UNKNOWN','AVAILABLE','REAUTH_REQUIRED')))");
         createV2Tables(db);
         createSummaryTable(db);
+        createPluginTables(db);
     }
     private static void createV2Tables(SQLiteDatabase db){
         db.execSQL("CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL COLLATE NOCASE UNIQUE)");
@@ -42,7 +43,7 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
         db.execSQL("INSERT INTO cache_policy VALUES(1,300,20971520,86400000)");
     }
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){
-        if(oldVersion<1||oldVersion>2||newVersion!=3)throw new IllegalStateException("Unsupported cache migration "+oldVersion+" to "+newVersion);
+        if(oldVersion<1||oldVersion>3||newVersion!=4)throw new IllegalStateException("Unsupported cache migration "+oldVersion+" to "+newVersion);
         if(oldVersion==1){
         db.execSQL("ALTER TABLE campus_notices ADD COLUMN body_cached INTEGER NOT NULL DEFAULT 0 CHECK(body_cached IN (0,1))");
         db.execSQL("ALTER TABLE campus_notices ADD COLUMN body_text TEXT NOT NULL DEFAULT ''");
@@ -57,7 +58,17 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
         db.execSQL("UPDATE campus_notices SET read_at_ms=? WHERE is_read=1",new Object[]{now});
         enforce(db,now);
         }
-        createSummaryTable(db);
+        if(oldVersion<3)createSummaryTable(db);
+        createPluginTables(db);
+    }
+    /** v4 tables: plugin execution-claim ledger, derived-result slots, and plugin-scoped state (BCPP D-01/D-03). */
+    private static void createPluginTables(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE plugin_event_claims (plugin_id TEXT NOT NULL,dedupe_key TEXT NOT NULL,recorded_ms INTEGER NOT NULL,PRIMARY KEY(plugin_id,dedupe_key))");
+        db.execSQL("CREATE INDEX plugin_event_claims_time ON plugin_event_claims(recorded_ms)");
+        db.execSQL("CREATE TABLE plugin_results (idempotency_key TEXT PRIMARY KEY NOT NULL,plugin_id TEXT NOT NULL,source TEXT NOT NULL,stable_id TEXT NOT NULL,revision INTEGER NOT NULL,result_hash TEXT NOT NULL,patch_json TEXT NOT NULL CHECK(length(CAST(patch_json AS BLOB))<=32768),outcome TEXT NOT NULL CHECK(outcome IN ('ACCEPTED','REPLACED')),generated_ms INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX plugin_results_target ON plugin_results(source,stable_id)");
+        db.execSQL("CREATE INDEX plugin_results_plugin ON plugin_results(plugin_id,generated_ms)");
+        db.execSQL("CREATE TABLE plugin_state (plugin_id TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL CHECK(length(CAST(value AS BLOB))<=8192),updated_ms INTEGER NOT NULL,PRIMARY KEY(plugin_id,key))");
     }
     private static void createSummaryTable(SQLiteDatabase db){
         db.execSQL("CREATE TABLE summary_control (singleton INTEGER PRIMARY KEY CHECK(singleton=1),generation INTEGER NOT NULL)");
@@ -205,4 +216,144 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
     private static long number(Cursor c,String col){return c.getLong(c.getColumnIndexOrThrow(col));}
     private static String[] keyArgs(NoticeKey key){if(key==null)throw new IllegalArgumentException("Missing key");return new String[]{key.source,key.stableId};}
     private static String databaseName(String profile){NoticeKey.requireText(profile,"localProfileId");try{byte[] digest=MessageDigest.getInstance("SHA-256").digest(profile.getBytes(StandardCharsets.UTF_8));StringBuilder hex=new StringBuilder();for(byte b:digest)hex.append(String.format(Locale.ROOT,"%02x",b&255));return "campus-notices-"+hex+".db";}catch(NoSuchAlgorithmException e){throw new AssertionError(e);}}
+
+    // ---- v4 plugin host tables (BCPP D-01/D-03): execution-claim ledger, derived-result slots, plugin state. ----
+
+    /** Adjudication of one derived-result slot write (D-01). */
+    public enum PluginSave { ACCEPTED, REPLACED, DUPLICATE }
+    /** Snapshot of a stored derived-result slot. */
+    public static final class PluginResultRow {
+        public final String resultHash;
+        public final String patchJson;
+        public final String outcome;
+        public final long generatedMs;
+        PluginResultRow(String resultHash,String patchJson,String outcome,long generatedMs){this.resultHash=resultHash;this.patchJson=patchJson;this.outcome=outcome;this.generatedMs=generatedMs;}
+    }
+    /** Records an execution claim for at-least-once delivery (D-01); false means the event was already handled. */
+    public boolean recordDedupeClaim(String pluginId,String dedupeKey,long nowMs){
+        NoticeKey.requireText(pluginId,"pluginId");NoticeKey.requireText(dedupeKey,"dedupeKey");
+        SQLiteDatabase db=getWritableDatabase();db.beginTransactionNonExclusive();
+        try{
+            ContentValues v=new ContentValues();v.put("plugin_id",pluginId);v.put("dedupe_key",dedupeKey);v.put("recorded_ms",nowMs);
+            boolean inserted=db.insertWithOnConflict("plugin_event_claims",null,v,SQLiteDatabase.CONFLICT_IGNORE)!=-1L;
+            // D-03 FIFO cap: keep at most 500 claims per plugin.
+            db.execSQL("DELETE FROM plugin_event_claims WHERE plugin_id=? AND rowid NOT IN (SELECT rowid FROM plugin_event_claims WHERE plugin_id=? ORDER BY rowid DESC LIMIT 500)",new Object[]{pluginId,pluginId});
+            db.setTransactionSuccessful();return inserted;
+        }finally{db.endTransaction();}
+    }
+    /** Releases a claim after handler failure so the next delivery can retry (D-01 failure recovery). */
+    public void releaseDedupeClaim(String pluginId,String dedupeKey){
+        NoticeKey.requireText(pluginId,"pluginId");NoticeKey.requireText(dedupeKey,"dedupeKey");
+        getWritableDatabase().delete("plugin_event_claims","plugin_id=? AND dedupe_key=?",new String[]{pluginId,dedupeKey});
+    }
+    /** Drops execution claims recorded at or before {@code cutoffMs} (D-03: seven-day retention). */
+    public int purgeDedupeClaims(long cutoffMs){return getWritableDatabase().delete("plugin_event_claims","recorded_ms<=?",new String[]{Long.toString(cutoffMs)});}
+    /** Writes one derived-result slot inside a transaction; content-identical resubmissions keep DUPLICATE (D-01). */
+    public PluginSave savePluginResult(String idempotencyKey,String pluginId,String source,String stableId,long revision,String resultHash,String patchJson,long generatedMs){
+        NoticeKey.requireText(idempotencyKey,"idempotencyKey");NoticeKey.requireText(pluginId,"pluginId");NoticeKey.requireText(source,"source");NoticeKey.requireText(stableId,"stableId");
+        if(revision<0)throw new IllegalArgumentException("Invalid revision");
+        if(resultHash==null||!resultHash.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Invalid result hash");
+        if(patchJson==null||patchJson.getBytes(StandardCharsets.UTF_8).length>32768)throw new IllegalArgumentException("Patch JSON too large");
+        if(generatedMs<0)throw new IllegalArgumentException("Invalid timestamp");
+        SQLiteDatabase db=getWritableDatabase();db.beginTransactionNonExclusive();
+        try{
+            String existing;
+            try(Cursor c=db.query("plugin_results",new String[]{"result_hash"},"idempotency_key=?",new String[]{idempotencyKey},null,null,null)){existing=c.moveToFirst()?c.getString(0):null;}
+            PluginSave outcome;
+            ContentValues v=new ContentValues();
+            v.put("idempotency_key",idempotencyKey);v.put("plugin_id",pluginId);v.put("source",source);v.put("stable_id",stableId);v.put("revision",revision);v.put("result_hash",resultHash);v.put("patch_json",patchJson);v.put("generated_ms",generatedMs);
+            if(existing!=null){
+                if(existing.equals(resultHash)){outcome=PluginSave.DUPLICATE;}
+                else{v.put("outcome","REPLACED");db.update("plugin_results",v,"idempotency_key=?",new String[]{idempotencyKey});outcome=PluginSave.REPLACED;}
+            }else{v.put("outcome","ACCEPTED");db.insertWithOnConflict("plugin_results",null,v,SQLiteDatabase.CONFLICT_REPLACE);outcome=PluginSave.ACCEPTED;}
+            db.setTransactionSuccessful();return outcome;
+        }finally{db.endTransaction();}
+    }
+    /** Returns the stored slot for a key, or null when never written (D-01). */
+    public PluginResultRow findPluginResult(String idempotencyKey){
+        NoticeKey.requireText(idempotencyKey,"idempotencyKey");
+        try(Cursor c=getReadableDatabase().query("plugin_results",new String[]{"result_hash","patch_json","outcome","generated_ms"},"idempotency_key=?",new String[]{idempotencyKey},null,null,null)){return c.moveToFirst()?new PluginResultRow(c.getString(0),c.getString(1),c.getString(2),c.getLong(3)):null;}
+    }
+    /** Drops derived results recorded at or before {@code cutoffMs} and keeps at most {@code maxPerPlugin} newest rows per plugin. */
+    public int purgePluginResults(long cutoffMs,int maxPerPlugin){
+        if(cutoffMs<0||maxPerPlugin<1)throw new IllegalArgumentException("Invalid purge parameters");
+        SQLiteDatabase db=getWritableDatabase();List<String> pluginIds=new ArrayList<>();
+        try(Cursor c=db.query("plugin_results",new String[]{"DISTINCT plugin_id"},null,null,null,null,null)){while(c.moveToNext())pluginIds.add(c.getString(0));}
+        db.beginTransactionNonExclusive();
+        try{
+            int cleared=db.delete("plugin_results","generated_ms<=?",new String[]{Long.toString(cutoffMs)});
+            for(String pluginId:pluginIds){db.execSQL("DELETE FROM plugin_results WHERE plugin_id=? AND rowid NOT IN (SELECT rowid FROM plugin_results WHERE plugin_id=? ORDER BY generated_ms DESC,rowid DESC LIMIT "+Integer.toString(maxPerPlugin)+")",new Object[]{pluginId,pluginId});}
+            db.setTransactionSuccessful();return cleared;
+        }finally{db.endTransaction();}
+    }
+    /** Reads one plugin-scoped state value (Store bridge channel), or null. */
+    public String pluginState(String pluginId,String key){
+        NoticeKey.requireText(pluginId,"pluginId");NoticeKey.requireText(key,"key");
+        try(Cursor c=getReadableDatabase().query("plugin_state",new String[]{"value"},"plugin_id=? AND key=?",new String[]{pluginId,key},null,null,null)){return c.moveToFirst()?c.getString(0):null;}
+    }
+    /** Writes one plugin-scoped state value (Store bridge channel); value is capped at 8 KiB. */
+    public void putPluginState(String pluginId,String key,String value,long nowMs){
+        NoticeKey.requireText(pluginId,"pluginId");NoticeKey.requireText(key,"key");
+        if(value==null)throw new IllegalArgumentException("Missing value");
+        if(value.getBytes(StandardCharsets.UTF_8).length>8192)throw new IllegalArgumentException("Plugin state too large");
+        ContentValues v=new ContentValues();v.put("plugin_id",pluginId);v.put("key",key);v.put("value",value);v.put("updated_ms",nowMs);
+        getWritableDatabase().insertWithOnConflict("plugin_state",null,v,SQLiteDatabase.CONFLICT_REPLACE);
+    }
+    /** Keys of one plugin's namespace that start with {@code prefix}, at most 1000 (Store bridge channel). */
+    public java.util.List<String> pluginStateKeys(String pluginId,String prefix){
+        NoticeKey.requireText(pluginId,"pluginId");
+        java.util.List<String> keys=new java.util.ArrayList<>();
+        try(Cursor c=getReadableDatabase().query("plugin_state",new String[]{"key"},"plugin_id=? AND key LIKE ? ESCAPE '\\'",new String[]{pluginId,escapeLike(prefix==null?"":prefix)+"%"},null,null,"key ASC")){
+            while(c.moveToNext()){keys.add(c.getString(0));if(keys.size()>=1000)break;}
+        }
+        return keys;
+    }
+    private static String escapeLike(String value){
+        StringBuilder out=new StringBuilder(value.length()+8);
+        for(int i=0;i<value.length();i++){
+            char ch=value.charAt(i);
+            if(ch=='%'||ch=='_'||ch=='\\')out.append('\\');
+            out.append(ch);
+        }
+        return out.toString();
+    }
+    /** Content-derived revision (D-01/D-06): SHA-256 of title+NUL+body_text, first 15 hex digits as a long. Stable while content is stable. */
+    public long revisionOf(NoticeKey key){
+        SQLiteDatabase db=getReadableDatabase();
+        String title;boolean bodyCached;
+        try(Cursor c=db.query("campus_notices",new String[]{"title","body_cached"},KEY_WHERE,keyArgs(key),null,null,null)){
+            if(!c.moveToFirst())throw new IllegalArgumentException("Unknown notice identity");
+            title=c.getString(0);bodyCached=c.getInt(1)==1;
+        }
+        return revisionOfParts(title,bodyCached?readText(db,key,"body_text"):"");
+    }
+    static long revisionOfParts(String title,String bodyText){
+        try{
+            MessageDigest digest=MessageDigest.getInstance("SHA-256");
+            digest.update(title.getBytes(StandardCharsets.UTF_8));digest.update((byte)0);digest.update(bodyText.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex=new StringBuilder();
+            for(byte b:digest.digest())hex.append(String.format(Locale.ROOT,"%02x",b&255));
+            return Long.parseLong(hex.substring(0,15),16);
+        }catch(NoSuchAlgorithmException e){throw new AssertionError(e);}
+    }
+    /** Deletes one plugin-scoped state value (Store bridge channel). */
+    public void removePluginState(String pluginId,String key){
+        NoticeKey.requireText(pluginId,"pluginId");NoticeKey.requireText(key,"key");
+        getWritableDatabase().delete("plugin_state","plugin_id=? AND key=?",new String[]{pluginId,key});
+    }
+    /** Removes all saved state for one plugin on uninstall; derived results stay (D-06 orphan rule). */
+    public void clearPluginState(String pluginId){
+        NoticeKey.requireText(pluginId,"pluginId");
+        getWritableDatabase().delete("plugin_state","plugin_id=?",new String[]{pluginId});
+    }
+    /** Full plain-text body of a notice (empty string when the body is not cached). */
+    public String bodyTextOf(NoticeKey key){return readText(getReadableDatabase(),key,"body_text");}
+    /** Distinct sources currently stored, ascending. Used by the Notices bridge for multi-source queries. */
+    public java.util.List<String> sources(){
+        java.util.List<String> out=new java.util.ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT DISTINCT source FROM campus_notices ORDER BY source ASC",null)){
+            while(c.moveToNext())out.add(c.getString(0));
+        }
+        return out;
+    }
 }

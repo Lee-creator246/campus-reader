@@ -97,6 +97,7 @@ public final class ReaderSettingsActivity extends Activity {
     private LinearLayout category(){LinearLayout panel=column();panel.setBackgroundColor(ReaderUi.SURFACE);categories.add(panel);return panel;}
     private void showCategories(){
         selectedCategory=-1;pageTitle.setText("设置");left.setVisibility(View.INVISIBLE);pageContainer.removeAllViews();
+        addEntry("grid","插件中心","安装、启用或分享插件；扩展信息源、摘要与日程",()->startActivity(new android.content.Intent(this,PluginCenterActivity.class).putExtra(PluginCenterActivity.EXTRA_PROFILE,profile)));
         String[] icons={"settings_interface","settings_notifications","settings_miscellaneous","summary","settings_about"};
         for(int i=0;i<categoryTitles.length;i++){
             final int selected=i;View row=getLayoutInflater().inflate(R.layout.reader_item_settings,pageContainer,false);
@@ -109,6 +110,16 @@ public final class ReaderSettingsActivity extends Activity {
             row.setOnClickListener(v->showCategory(selected));pageContainer.addView(row,new LinearLayout.LayoutParams(-1,-2));
         }
         updateDone();scrollToTop();
+    }
+    private void addEntry(String icon,String title,String description,Runnable action){
+        View row=getLayoutInflater().inflate(R.layout.reader_item_settings,pageContainer,false);
+        ((TextView)row.findViewById(R.id.reader_main_text)).setText(title);
+        ((TextView)row.findViewById(R.id.reader_main_text)).setTextColor(ReaderUi.INK);
+        ((TextView)row.findViewById(R.id.reader_settings_description)).setText(description);
+        ((ImageView)row.findViewById(R.id.reader_left_icon)).setImageDrawable(ReaderUi.icon(this,icon,ReaderUi.INK));
+        ((ImageView)row.findViewById(R.id.reader_right_icon)).setColorFilter(ReaderUi.MUTED);
+        row.findViewById(R.id.reader_line).setBackgroundColor(ReaderUi.LINE);selectable(row);
+        row.setOnClickListener(v->action.run());pageContainer.addView(row,new LinearLayout.LayoutParams(-1,-2));
     }
     private void showCategory(int index){if(index==3){startActivity(new android.content.Intent(this,AiSettingsActivity.class).putExtra(AiSettingsActivity.EXTRA_PROFILE,profile));return;}selectedCategory=index;pageTitle.setText(categoryTitles[index]);left.setVisibility(View.VISIBLE);pageContainer.removeAllViews();pageContainer.addView(categories.get(index==4?3:index));updateDone();scrollToTop();}
     private void updateDone(){boolean root=selectedCategory<0,about=selectedCategory==4;done.setText(root||about?"完成":saving?"保存中…":"保存");done.setEnabled(root||about||policyLoaded&&!saving);done.setAlpha(done.isEnabled()?1f:.4f);if(about)done.setOnClickListener(v->showCategories());else done.setOnClickListener(v->{if(selectedCategory<0)finish();else if(policyLoaded&&!saving)save();});}

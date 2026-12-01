@@ -1,6 +1,6 @@
 # 构建说明
 
-当前产品为 **北邮人信息 0.9.0-campus / versionCode 14**，应用 ID `org.campusreader.reader`，Java 包名前缀 `org.campusreader`。
+当前产品为 **北邮人信息 0.9.1-campus / versionCode 15**，应用 ID `org.campusreader.reader`，Java 包名前缀 `org.campusreader`。
 
 ## 工具链
 
@@ -104,7 +104,7 @@ python scripts/check_public_tree.py
 python scripts/package_source.py
 ```
 
-源码包按当前版本生成 `campus-reader-0.9.0-source.zip`，包含文件清单及校验信息。公开预设可以包含学校名称和域名；不得包含个人配置、真实通知样本、凭据、API Key、私有签名、设备数据或专有 SDK。问卷无默认接收服务器，不自动收集本机画像或使用记录。
+源码包按当前版本生成 `campus-reader-0.9.1-source.zip`，包含文件清单及校验信息。公开预设可以包含学校名称和域名；不得包含个人配置、真实通知样本、凭据、API Key、私有签名、设备数据或专有 SDK。问卷无默认接收服务器，不自动收集本机画像或使用记录。
 
 - 当前仅 `arm64-v8a`，最低 API 23；`targetSdk=30` 沿用厂商 SDK 验证基线，更高 target 下的隧道、权限与后台行为需另验。
 - 验证用厂商原生库存在 16 KB 页对齐限制，需要兼容二进制后重新验证。
