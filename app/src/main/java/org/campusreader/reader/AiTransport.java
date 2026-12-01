@@ -131,6 +131,10 @@ public final class AiTransport {
         void bad()throws JSONException{throw new JSONException("Invalid or deeply nested JSON");}
     }
     public static String failureMessage(Throwable failure){
+        return failureMessage(failure,AiPolicy.DAILY_LIMIT);
+    }
+    public static String failureMessage(Throwable failure,int dailyLimit){
+        int limit=dailyLimit>0?dailyLimit:AiPolicy.DAILY_LIMIT;
         String code=failure instanceof java.io.InterruptedIOException?"TIMEOUT":failure.getMessage();
         if("HTTP_401".equals(code)||"HTTP_403".equals(code))return "服务拒绝了 API Key 或访问权限，请在设置核对。";
         if("HTTP_429".equals(code))return "服务限流或余额不足，请查看服务方账户后手动重试。";
@@ -141,7 +145,7 @@ public final class AiTransport {
         if("CANCELLED".equals(code))return "已取消本次生成；服务方仍可能计费。";
         if("TIMEOUT".equals(code))return "本次请求超时；服务方仍可能计费，可稍后手动重试。";
         if("STALE".equals(code))return "账号、正文或 AI 设置已变化，本次结果未显示或保存。";
-        if("QUOTA".equals(code))return "今日已达 20 次本机尝试上限，或设置已变化；没有再次请求。";
+        if("QUOTA".equals(code))return "今日已达 "+limit+" 次本机尝试上限，或设置已变化；没有再次请求。";
         if("SOURCE_LIMIT".equals(code))return "本次资料超过发送上限，请减少政策材料或直接阅读原文；没有发送请求。";
         if("OUTPUT_LIMIT".equals(code))return "服务已接收请求，但模型达到输出上限，未返回完整摘要。请使用非思考模式或较短通知后手动重试；本次结果未保存，服务方仍可能计费。";
         if("NO_FINAL_OUTPUT".equals(code))return "服务返回了思考过程，但没有最终摘要。请在设置选择 DeepSeek 预设（关闭思考）或支持最终 JSON 输出的模型；没有保存结果，也没有自动重试。";

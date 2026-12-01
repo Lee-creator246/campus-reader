@@ -147,4 +147,11 @@ public class AiTransportTest {
             catch(AiTransport.ResponseException expected){assertEquals(AiTransport.ResponseFailureCode.EMPTY_OUTPUT,expected.code);assertTrue(AiTransport.failureMessage(expected).contains("空白"));}
         }
     }
+    @Test public void quotaFailureMessageUsesConfiguredDailyLimit(){
+        String custom=AiTransport.failureMessage(new IOException("QUOTA"),50);
+        assertTrue(custom.contains("50 次"));assertFalse(custom.contains("20 次"));
+        assertTrue(AiTransport.failureMessage(new IOException("QUOTA"),5).contains("5 次"));
+        assertTrue(AiTransport.failureMessage(new IOException("QUOTA")).contains("20 次"));
+        assertTrue(AiTransport.failureMessage(new IOException("QUOTA"),0).contains("20 次"));
+    }
 }

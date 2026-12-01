@@ -62,6 +62,9 @@ public class V9ScreensTest {
         try(CampusNoticeStore store=new CampusNoticeStore(app,profile)){assertFalse(store.find(key).read);}
         controller.pause().stop().destroy();
     }
+    @Test public void htmlEscapeEncodesSingleQuotes(){
+        assertEquals("a&#39;b&quot;&lt;&gt;&amp;",ReaderActivity.escape("a'b\"<>&"));
+    }
     private void collect(View view,List<String> out){if(view instanceof TextView)out.add(((TextView)view).getText().toString());if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++)collect(((ViewGroup)view).getChildAt(i),out);}
     private void collectViews(View view,List<TextView> out){if(view instanceof TextView)out.add((TextView)view);if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++)collectViews(((ViewGroup)view).getChildAt(i),out);}
     private void awaitPreview(View view)throws Exception{if(view.getClass().getSimpleName().equals("Preview")){java.lang.reflect.Field field=view.getClass().getDeclaredField("load");field.setAccessible(true);Future<?> load=(Future<?>)field.get(view);if(load!=null)load.get(10,TimeUnit.SECONDS);}if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++)awaitPreview(((ViewGroup)view).getChildAt(i));}

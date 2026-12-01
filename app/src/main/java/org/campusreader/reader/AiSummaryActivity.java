@@ -209,7 +209,7 @@ public final class AiSummaryActivity extends Activity {
                     status.setText("已生成并缓存在本机。今日已尝试 "+settings.usedToday()+" / "+settings.dailyLimit()+" 次。");showBrief(result,generated,source,context);
                     AiAutoSummaries.resultUpdated(this);
                 });
-            }catch(Exception failure){main.post(()->{if(!active(token))return;busy=false;cancel.setEnabled(false);generate.setEnabled(settings.enabled());status.setText(AiTransport.failureMessage(failure));});}
+            }catch(Exception failure){main.post(()->{if(!active(token))return;busy=false;cancel.setEnabled(false);generate.setEnabled(settings.enabled());status.setText(AiTransport.failureMessage(failure,settings.dailyLimit()));});}
             finally{if(leased)AiAutoSummaries.finishAttempt(this,profile,key,source.contentHash,"uncertain");}
         });
     }
