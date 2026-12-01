@@ -65,3 +65,7 @@ node_modules/
 
 # Kotlin compiler session data created by builds
 .kotlin/
+
+# Editor auto-build output and per-machine tool config
+bin/
+.serena/
