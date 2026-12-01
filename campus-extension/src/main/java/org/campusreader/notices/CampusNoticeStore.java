@@ -16,6 +16,7 @@ import java.util.*;
 
 /** Account-scoped, worker-thread cache. Migration and pruning never delete notice identities or flags. */
 public final class CampusNoticeStore extends SQLiteOpenHelper {
+    private static final int DATABASE_VERSION=4;
     private static final String KEY_WHERE="source=? AND stable_id=?";
     private static final String[] LIGHT_COLUMNS={"source","stable_id","title","published_ms","original_url","is_read","is_later","refreshed_ms","body_cached"};
     private static final String PROTECTED="(is_later=1 OR EXISTS(SELECT 1 FROM notice_tags nt WHERE nt.source=campus_notices.source AND nt.stable_id=campus_notices.stable_id))";
@@ -25,7 +26,7 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
         public final int insertedUnreadCount;
         UpsertResult(List<NoticeKey> keys){insertedKeys=Collections.unmodifiableList(new ArrayList<>(keys));insertedUnreadCount=keys.size();}
     }
-    public CampusNoticeStore(Context context,String localProfileId){super(context.getApplicationContext(),databaseName(localProfileId),null,3);}
+    public CampusNoticeStore(Context context,String localProfileId){super(context.getApplicationContext(),databaseName(localProfileId),null,DATABASE_VERSION);}
     @Override public void onConfigure(SQLiteDatabase db){db.setForeignKeyConstraintsEnabled(true);}
     @Override public void onCreate(SQLiteDatabase db){
         db.execSQL("CREATE TABLE campus_notices (source TEXT NOT NULL,stable_id TEXT NOT NULL,title TEXT NOT NULL,published_ms INTEGER NOT NULL,body_html TEXT NOT NULL,original_url TEXT NOT NULL,images_json TEXT NOT NULL,attachments_json TEXT NOT NULL,is_read INTEGER NOT NULL DEFAULT 0 CHECK(is_read IN (0,1)),is_later INTEGER NOT NULL DEFAULT 0 CHECK(is_later IN (0,1)),refreshed_ms INTEGER NOT NULL,body_cached INTEGER NOT NULL DEFAULT 0 CHECK(body_cached IN (0,1)),body_text TEXT NOT NULL DEFAULT '',body_bytes INTEGER NOT NULL DEFAULT 0,read_at_ms INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(source,stable_id))");
@@ -33,6 +34,7 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE campus_connections (source TEXT PRIMARY KEY NOT NULL,state TEXT NOT NULL CHECK(state IN ('UNKNOWN','AVAILABLE','REAUTH_REQUIRED')))");
         createV2Tables(db);
         createSummaryTable(db);
+        createV4Tables(db);
     }
     private static void createV2Tables(SQLiteDatabase db){
         db.execSQL("CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL COLLATE NOCASE UNIQUE)");
@@ -42,8 +44,8 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
         db.execSQL("INSERT INTO cache_policy VALUES(1,300,20971520,86400000)");
     }
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){
-        if(oldVersion<1||oldVersion>2||newVersion!=3)throw new IllegalStateException("Unsupported cache migration "+oldVersion+" to "+newVersion);
-        if(oldVersion==1){
+        if(oldVersion<1||oldVersion>=DATABASE_VERSION||newVersion!=DATABASE_VERSION)throw new IllegalStateException("Unsupported cache migration "+oldVersion+" to "+newVersion);
+        if(oldVersion<2){
         db.execSQL("ALTER TABLE campus_notices ADD COLUMN body_cached INTEGER NOT NULL DEFAULT 0 CHECK(body_cached IN (0,1))");
         db.execSQL("ALTER TABLE campus_notices ADD COLUMN body_text TEXT NOT NULL DEFAULT ''");
         db.execSQL("ALTER TABLE campus_notices ADD COLUMN body_bytes INTEGER NOT NULL DEFAULT 0");
@@ -57,13 +59,23 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
         db.execSQL("UPDATE campus_notices SET read_at_ms=? WHERE is_read=1",new Object[]{now});
         enforce(db,now);
         }
+        if(oldVersion<3){
         createSummaryTable(db);
+        }
+        if(oldVersion<4){
+        createV4Tables(db);
+        }
     }
     private static void createSummaryTable(SQLiteDatabase db){
         db.execSQL("CREATE TABLE summary_control (singleton INTEGER PRIMARY KEY CHECK(singleton=1),generation INTEGER NOT NULL)");
         db.execSQL("INSERT INTO summary_control VALUES(1,0)");
         db.execSQL("CREATE TABLE notice_summaries (source TEXT NOT NULL,stable_id TEXT NOT NULL,content_hash TEXT NOT NULL,config_hash TEXT NOT NULL,result_json TEXT NOT NULL CHECK(length(CAST(result_json AS BLOB))<=16384),generated_ms INTEGER NOT NULL,PRIMARY KEY(source,stable_id),FOREIGN KEY(source,stable_id) REFERENCES campus_notices(source,stable_id) ON DELETE CASCADE)");
         db.execSQL("CREATE TRIGGER invalidate_notice_summary AFTER UPDATE OF title,body_html,body_text,body_cached ON campus_notices WHEN NEW.title<>OLD.title OR NEW.body_html<>OLD.body_html OR NEW.body_text<>OLD.body_text OR NEW.body_cached=0 BEGIN DELETE FROM notice_summaries WHERE source=NEW.source AND stable_id=NEW.stable_id; END");
+    }
+    private static void createV4Tables(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE IF NOT EXISTS ai_attempts (source TEXT NOT NULL,stable_id TEXT NOT NULL,content_hash TEXT NOT NULL,state TEXT NOT NULL,owner TEXT NOT NULL,attempted_ms INTEGER NOT NULL,PRIMARY KEY(source,stable_id),FOREIGN KEY(source,stable_id) REFERENCES campus_notices(source,stable_id) ON DELETE CASCADE)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS ai_core_summaries (source TEXT NOT NULL,stable_id TEXT NOT NULL,content_hash TEXT NOT NULL,config_hash TEXT NOT NULL,result_json TEXT NOT NULL CHECK(length(CAST(result_json AS BLOB))<=16384),generated_ms INTEGER NOT NULL,PRIMARY KEY(source,stable_id),FOREIGN KEY(source,stable_id) REFERENCES campus_notices(source,stable_id) ON DELETE CASCADE)");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS invalidate_ai_core AFTER UPDATE OF title,body_html,body_text,body_cached ON campus_notices WHEN NEW.title<>OLD.title OR NEW.body_html<>OLD.body_html OR NEW.body_text<>OLD.body_text OR NEW.body_cached=0 BEGIN DELETE FROM ai_core_summaries WHERE source=NEW.source AND stable_id=NEW.stable_id; END");
     }
     public static NoticeKey summaryKey(String source,String stableId){if(source==null||source.length()>512||stableId==null||stableId.length()>8192)throw new IllegalArgumentException("Invalid notice identity");return NoticeKey.stored(source,stableId);}
     public SummaryInput summaryInput(NoticeKey key){SQLiteDatabase db=getReadableDatabase();db.beginTransactionNonExclusive();try{SummaryInput input=summaryInput(db,key);db.setTransactionSuccessful();return input;}finally{db.endTransaction();}}
