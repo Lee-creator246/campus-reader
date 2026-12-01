@@ -56,3 +56,12 @@ public-notices.json
 .dev.vars
 .dev.vars.*
 node_modules/
+
+# Multi-agent collaboration: local progress and per-machine links (root only)
+/HANDOFF.md
+/TASKS.md
+/.work/
+/.claude/
+
+# Kotlin compiler session data created by builds
+.kotlin/

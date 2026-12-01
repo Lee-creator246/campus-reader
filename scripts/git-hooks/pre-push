@@ -1,0 +1,25 @@
+#!/bin/sh
+# 推送前运行公开文件白名单检查；不通过就拒绝推送。
+# 由 scripts/setup-agents.bat 通过 git config core.hooksPath 启用。
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+PY=""
+for candidate in python3 python py; do
+    if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c "import sys" >/dev/null 2>&1; then
+        PY="$candidate"
+        break
+    fi
+done
+
+if [ -z "$PY" ]; then
+    echo "pre-push: 找不到可用的 Python，已拒绝推送。" >&2
+    exit 1
+fi
+
+if ! "$PY" scripts/check_public_tree.py --tracked; then
+    echo "pre-push: 公开文件白名单检查未通过，已拒绝推送。修正后再推送，不要使用 --no-verify。" >&2
+    exit 1
+fi
+
+exit 0
