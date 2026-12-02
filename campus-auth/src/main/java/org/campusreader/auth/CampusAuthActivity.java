@@ -26,7 +26,6 @@ import com.sangfor.sdk.base.SFRandCodeMessage;
 
 /** Native account/dynamic-password UI; authentication truth remains owned by CampusAuthController. */
 public final class CampusAuthActivity extends Activity implements CampusAuthController.Listener {
-    private static final int CONFIGURATION = 201;
     private static final int BLUE=0xff2767d8,INK=0xff202124,MUTED=0xff647082,BACKGROUND=0xfff5f6f8;
     private CampusAuthController auth;
     private TextView status,stateBadge;
@@ -39,7 +38,7 @@ public final class CampusAuthActivity extends Activity implements CampusAuthCont
         super.onCreate(savedInstanceState);
         ScreenPrivacy.protect(getWindow());
         if(!CampusConfiguration.isConfigured()){
-            startActivityForResult(new Intent(this,CampusConfigActivity.class),CONFIGURATION);
+            finish();
             return;
         }
         getWindow().setStatusBarColor(Color.WHITE);
@@ -88,7 +87,7 @@ public final class CampusAuthActivity extends Activity implements CampusAuthCont
 
         returnToReader.setOnClickListener(v->{if(auth.isAccessReady())finishConnected();else finish();});
         login.setOnClickListener(v->{String code=password.getText().toString();password.setText("");autoReturnAfterConnect=true;
-            try{auth.login(account.getText().toString(),code);}catch(RuntimeException e){status.setText(CampusConfiguration.isConfigured()?"未能开始认证，请检查账号、动态密码和连接状态后重试。":"请先完成校园配置，或关闭应用后重新打开。");}});
+            try{auth.login(account.getText().toString(),code);}catch(RuntimeException e){status.setText(CampusConfiguration.isConfigured()?"未能开始认证，请检查账号、动态密码和连接状态后重试。":"请先同意校外 VPN 连接说明，或关闭应用后重新打开。");}});
         cancel.setOnClickListener(v->{auth.cancel();challengeBox.removeAllViews();challengeBox.setVisibility(View.GONE);});
         disconnect.setOnClickListener(v->{auth.disconnect();challengeBox.removeAllViews();challengeBox.setVisibility(View.GONE);});
         setContentView(root);
@@ -100,15 +99,6 @@ public final class CampusAuthActivity extends Activity implements CampusAuthCont
     }
     @Override protected void onResume(){super.onResume();if(auth!=null)auth.setListener(this);}
     @Override protected void onPause(){if(auth!=null)auth.removeListener(this);super.onPause();}
-    @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);
-        if(request!=CONFIGURATION)return;
-        if(result==RESULT_OK){recreate();return;}
-        if(result==CampusConfigActivity.RESULT_RESTART_REQUIRED){
-            finishAffinity();
-            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->android.os.Process.killProcess(android.os.Process.myPid()),200);
-        }else finish();
-    }
     @Override public void onState(CampusAuthController.State state,long code,String message){
         CampusConnectionStatus snapshot=auth.connectionStatus(CampusConnectionStatus.PortalState.UNKNOWN);
         status.setText(message+"\n"+snapshot.detail+(code==0?"":"\n错误码："+code));

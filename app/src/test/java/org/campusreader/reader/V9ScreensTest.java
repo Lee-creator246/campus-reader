@@ -5,6 +5,7 @@ import android.graphics.*;
 import android.os.Looper;
 import android.view.*;
 import android.widget.*;
+import org.campusreader.auth.*;
 import org.campusreader.config.CampusSite;
 import org.campusreader.notices.*;
 import org.campusreader.portal.CampusPortalParser;
@@ -13,6 +14,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.*;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.*;
+import org.robolectric.util.ReflectionHelpers;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -33,7 +35,19 @@ public class V9ScreensTest {
     }
     @Test public void firstScreenShowsPortalCredentialsWithoutCampusConfigurationWizard()throws Exception{
         ActivityController<LoginActivity> controller=Robolectric.buildActivity(LoginActivity.class).setup();LoginActivity activity=controller.get();List<String> texts=new ArrayList<>();collect(activity.findViewById(android.R.id.content),texts);
-        assertTrue(texts.contains("北邮人信息"));assertTrue(texts.contains("登录"));assertFalse(texts.contains("学校与校园配置"));render(activity,"login");controller.pause().stop().destroy();
+        assertTrue(texts.contains("北邮人信息"));assertTrue(texts.contains("登录"));assertTrue(texts.contains("本机数据与登录说明"));assertFalse(texts.contains("学校与校园配置"));assertFalse(texts.contains("选择你的学校"));render(activity,"login");controller.pause().stop().destroy();
+    }
+    @Test public void vpnScreenPromptsConsentWithoutStartingSdk(){
+        app.getSharedPreferences("campus-configuration",0).edit().clear().commit();
+        for(String field:new String[]{"loaded","consent","changing","restartRequired"})ReflectionHelpers.setStaticField(CampusConfiguration.class,field,false);
+        CampusSite.clear();CampusConfiguration.load(app);
+        ActivityController<CampusAuthActivity> controller=Robolectric.buildActivity(CampusAuthActivity.class).setup();CampusAuthActivity activity=controller.get();
+        assertFalse(CampusConfiguration.hasConsent());assertFalse(CampusApplication.auth().isSdkInitialized());
+        AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        assertNotNull(dialog);assertTrue(dialog.isShowing());
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertFalse(CampusConfiguration.hasConsent());assertTrue(activity.isFinishing());
+        controller.pause().stop().destroy();
     }
     @Test public void nativeReaderShowsTopicsAndLongPressDoesNotMarkNoticeRead()throws Exception{
         CampusSite.install(CampusSite.create("example.org","https://vpn.example.org","http://portal.example.org/list","https://login.example.org/login"));app.getSharedPreferences("portal-account",0).edit().putString("account:"+CampusSite.scopeId(),"synthetic-student").commit();String profile=PortalAccess.currentProfile(app);PreferenceProfile.skip(app,profile);

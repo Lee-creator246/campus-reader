@@ -48,6 +48,14 @@ public class PortalAccessTest {
         CampusConfiguration.load(app);assertEquals(old.scopeId,CampusSite.scopeId());
         assertTrue(CampusConfiguration.hasConsent());
     }
+    @Test public void nonBuptStoredConfigurationIsReplacedWithBuptPresetWithoutConsent(){
+        app.getSharedPreferences("campus-configuration",0).edit().putString("domain","campus.example.edu")
+            .putString("vpn_url","https://vpn.campus.example.edu/").putString("portal_list_url","https://portal.campus.example.edu/notices")
+            .putString("login_url","https://auth.campus.example.edu/login").putBoolean("connection_sdk_consent",true).commit();
+        CampusConfiguration.load(app);
+        assertTrue(CampusConfiguration.isConfigured());assertFalse(CampusConfiguration.hasConsent());
+        assertEquals(BuptPreset.DOMAIN,CampusSite.domain());assertEquals("my.bupt.edu.cn",CampusSite.portalHost());
+    }
     @Test public void consentSurvivesRestartAndDoesNotChangeCacheScope()throws Exception{
         CampusConfiguration.load(app);String scope=CampusSite.scopeId();CampusConfiguration.acceptConnectionConsent(app);
         java.lang.reflect.Field loaded=CampusConfiguration.class.getDeclaredField("loaded");loaded.setAccessible(true);loaded.setBoolean(null,false);

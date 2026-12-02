@@ -24,7 +24,6 @@ public class CampusApplication extends Application {
                 @Override public void onActivityStarted(Activity activity) {
                     // A scheduled job may create Application without a visible screen. Only a
                     // user-visible activity may start SDK restoration / Android VPN consent.
-                    if (activity instanceof CampusConfigActivity) return;
                     if (activity instanceof CampusAuthActivity) controller.restoreSessionIfPossible();
                     controller.synchronizeSdkState();
                 }

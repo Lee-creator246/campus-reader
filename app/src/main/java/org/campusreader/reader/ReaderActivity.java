@@ -24,8 +24,7 @@ import org.json.*;
 
 /** Native reader presentation bound to the local campus repository. */
 public class ReaderActivity extends Activity {
-    private static final int AUTH=100, CONFIG=101, PORTAL=102, BLUE=ReaderUi.BLUE, INK=ReaderUi.INK, MUTED=ReaderUi.MUTED;
-    private SyncGate.Lease configurationLease;
+    private static final int AUTH=100, PORTAL=102, BLUE=ReaderUi.BLUE, INK=ReaderUi.INK, MUTED=ReaderUi.MUTED;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ExecutorService network=Executors.newSingleThreadExecutor();
     private final ExecutorService images=Executors.newFixedThreadPool(2);
@@ -155,20 +154,6 @@ public class ReaderActivity extends Activity {
             else message("门户恢复未完成，缓存可继续阅读；可从侧栏重新登录。");
             return;
         }
-        if(request==CONFIG){
-            if(configurationLease!=null){configurationLease.close();configurationLease=null;}
-            if(result==RESULT_FIRST_USER){closeForConfiguration();return;}
-            RefreshScheduler.schedule(this);
-            if(result==RESULT_OK){
-                ReaderNotifications.clearAll(this);
-                new ReaderPreferences(this).clearPortalSession();
-                profile=preferences.getString(ReaderPreferences.lastProfileKey(),"local");
-                libraryFilter=ReaderFilterState.load(preferences,profile);keywordRules=KeywordRules.load(this,profile);
-                generation++;refreshSequence++;nextPage=null;rows.clear();portalVerified=false;portalPrompted=false;
-                attemptedAutoRefresh=false;showList();connect();
-            }
-            return;
-        }
         if(request==AUTH&&result==RESULT_OK) {
             String account=PortalAccess.account(this);
             if(account!=null&&!account.trim().isEmpty()) {
@@ -178,14 +163,6 @@ public class ReaderActivity extends Activity {
         }
     }
     private void connect(){startActivity(new Intent(this,LoginActivity.class));}
-    private void openCampusConfiguration(){
-        if(configurationLease!=null)return;
-        if(busy||clearingSession){message("请等待当前刷新或登录处理完成后再配置。");return;}
-        configurationLease=SyncGate.tryAcquire("configuration");
-        if(configurationLease==null){message("后台正在刷新，请稍后再配置。");return;}
-        // Preview/cancel must preserve the live portal session. The lease alone pauses sync.
-        startActivityForResult(new Intent(this,CampusConfigActivity.class),CONFIG);
-    }
     private void closeForConfiguration(){
         RefreshScheduler.cancel(this);ReaderNotifications.clearAll(this);finishAffinity();
         mainHandler.postDelayed(()->android.os.Process.killProcess(android.os.Process.myPid()),150);
@@ -243,11 +220,6 @@ public class ReaderActivity extends Activity {
     private void updateEmptyState(){
         if(emptyTitle==null)return;boolean filtered=libraryFilter.active()||filter!=0;
         if(keywordRules.loadFailed){emptyTitle.setText("关键词规则暂时无法读取");emptyHint.setText("列表已暂停显示，缓存和阅读状态仍保留。可在关键词规则中重试读取或恢复上一版。");emptyAction.setText("检查关键词规则");emptyAction.setEnabled(true);emptyAction.setAlpha(1f);emptyAction.setOnClickListener(v->openKeywordRules());emptyMore.setVisibility(View.GONE);return;}
-        if(CampusPortalParser.SOURCE.equals(source)&&!CampusConfiguration.isConfigured()){
-            emptyTitle.setText("先配置校园访问");emptyHint.setText("填写校园入口和门户地址后，依次完成校园认证与信息门户登录。");
-            emptyAction.setText("校园配置");emptyAction.setEnabled(true);emptyAction.setAlpha(1f);
-            emptyAction.setOnClickListener(v->openCampusConfiguration());emptyMore.setVisibility(View.GONE);return;
-        }
         emptyMore.setVisibility(CampusPortalParser.SOURCE.equals(source)&&nextPage!=null?View.VISIBLE:View.GONE);emptyMore.setEnabled(!busy);emptyMore.setAlpha(busy?.4f:1f);
         emptyAction.setEnabled(filtered||priorityOnly||keywordRules.hasBlocked()||!busy);emptyAction.setAlpha(emptyAction.isEnabled()?1f:.4f);
         emptyTitle.setText(priorityOnly?"暂无重点通知":filtered||keywordRules.hasBlocked()?"没有匹配的文章":"暂无通知");
@@ -385,7 +357,7 @@ public class ReaderActivity extends Activity {
     protected void refresh(boolean loadMore) {
         if(busy||clearingSession)return;
         final boolean campus=CampusPortalParser.SOURCE.equals(source);
-        if(campus&&!CampusConfiguration.isConfigured()){openCampusConfiguration();return;}
+        if(campus&&!CampusConfiguration.isConfigured()){message("北邮访问配置尚未就绪，请重新打开应用。");return;}
         if(campus){applyAccount();if(clearingSession)return;}
 
         if(campus)attemptedAutoRefresh=true;
@@ -656,5 +628,5 @@ public class ReaderActivity extends Activity {
     private static String date(long time){if(time==0)return "未提供日期";SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd",Locale.CHINA);f.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));return f.format(new Date(time));}
     static String escape(String text){return text.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;");}
     @Override public void onBackPressed(){if(nativeDrawer!=null&&nativeDrawer.isDrawerOpen(androidx.core.view.GravityCompat.START))closeDrawer();else if(detailVisible)showList();else if(searchInput!=null&&((View)searchInput.getParent()).getVisibility()==View.VISIBLE){((View)searchInput.getParent()).setVisibility(View.GONE);hideKeyboard();}else super.onBackPressed();}
-    @Override protected void onDestroy(){foregroundRequestGeneration++;closePreview();if(summaryReceiverRegistered){unregisterReceiver(summaryUpdates);summaryReceiverRegistered=false;}if(configurationLease!=null){configurationLease.close();configurationLease=null;}mainHandler.removeCallbacks(readiness);if(pendingSearch!=null)mainHandler.removeCallbacks(pendingSearch);if(detailWeb!=null)detailWeb.destroy();worker.shutdown();network.shutdownNow();images.shutdownNow();thumbnails.evictAll();super.onDestroy();}
+    @Override protected void onDestroy(){foregroundRequestGeneration++;closePreview();if(summaryReceiverRegistered){unregisterReceiver(summaryUpdates);summaryReceiverRegistered=false;}mainHandler.removeCallbacks(readiness);if(pendingSearch!=null)mainHandler.removeCallbacks(pendingSearch);if(detailWeb!=null)detailWeb.destroy();worker.shutdown();network.shutdownNow();images.shutdownNow();thumbnails.evictAll();super.onDestroy();}
 }

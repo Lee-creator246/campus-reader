@@ -250,25 +250,6 @@ public final class CampusAuthController implements SFAuthResultListener, SFTunne
         sdk.logout();
     }
 
-    /** Irreversible for this process once native initialization has started. */
-    void stopForConfigurationChange() {
-        requireMain();
-        userStopped = true;
-        successfulTunnelStart = false;
-        portalAuthenticationRequired = true;
-        profileId = "";
-        clearSecrets();
-        main.removeCallbacks(delayedSync);
-        main.removeCallbacks(restoreDeadline);
-        accountPreferences().edit().putBoolean("restore_allowed", false).putBoolean("user_stopped", true).commit();
-        change(State.DISCONNECTED, 0, "校园配置正在更新；缓存继续保留");
-        if (sdk == null) return;
-        // A native callback may still arrive after logout. All callbacks check the process guard.
-        try { sdk.cancelAuth(); } catch (RuntimeException ignored) { }
-        try { sdk.getSFTunnel().stopTunnel(); } catch (RuntimeException ignored) { }
-        try { sdk.logout(); } catch (RuntimeException ignored) { }
-    }
-
     @Override public void onAuthSuccess(SFBaseMessage message) { main.post(() -> {
         if (!connectionAllowed()) return;
         logEvent("auth_success", message == null ? -1 : message.mErrCode);
