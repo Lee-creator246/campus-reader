@@ -21,6 +21,7 @@ import org.json.*;
 /** Foreground-only SSO recovery with a locally implemented, narrowly checked CAS adapter. */
 public class PortalLoginActivity extends Activity {
     public static final String EXTRA_PROFILE="portal_profile",EXTRA_AUTOMATIC="portal_automatic",EXTRA_MANAGE="portal_manage",EXTRA_NETWORK_FAILED="portal_network_failed";
+    static final long BACKGROUND_TIMEOUT_MS=180_000L;
     private final java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -43,7 +44,8 @@ public class PortalLoginActivity extends Activity {
     private PortalCredentialStore.Credentials pending;
     private boolean pendingRemember;
     private PortalCredentialStore.Credentials launchCredentials;private boolean launchRemember;
-    private final Runnable deadline=()->{if(!closed){setStatus("门户恢复超时，可返回缓存后手动重试。");if(automatic)finish();}};
+    private final Runnable deadline=()->{if(!closed){setStatus("门户恢复超时，可返回缓存后手动重试。");if(automatic||!resumed){releaseResources();if(!isFinishing())finish();}}};
+    private final Runnable backgroundTimeout=()->{if(!closed&&!resumed){releaseResources();if(!isFinishing())finish();}};
     @Override public void onCreate(Bundle state){
         super.onCreate(state);ScreenPrivacy.protect(getWindow());
         automatic=getIntent().getBooleanExtra(EXTRA_AUTOMATIC,false);manage=getIntent().getBooleanExtra(EXTRA_MANAGE,false);
@@ -165,9 +167,10 @@ public class PortalLoginActivity extends Activity {
         setResult(RESULT_CANCELED,new Intent().putExtra(EXTRA_NETWORK_FAILED,true));finish();
     }
     private boolean live(){return !closed&&resumed&&!isFinishing()&&site.equals(CampusSite.scopeId())&&profile.equals(PortalAccess.currentProfile(this))&&PortalAccess.isReady(this)&&prefs.getPortalGeneration()==generation;}
-    @Override protected void onResume(){super.onResume();if(!closed)cancelled.set(false);resumed=true;if(web!=null&&(!pageLoaded||web.getUrl()==null)&&live())web.loadUrl(upgradeLoginUrl(PortalAccess.loginUrl()));}
-    @Override protected void onPause(){cancelled.set(true);resumed=false;automatic=false;cancelPending();if(web!=null)web.stopLoading();super.onPause();}
-    @Override protected void onDestroy(){cancelled.set(true);closed=true;pending=null;launchCredentials=null;handler.removeCallbacksAndMessages(null);worker.shutdownNow();if(password!=null)password.setText("");if(web!=null){web.stopLoading();web.destroy();web=null;}if(lease!=null)lease.close();if(owned)PortalSessionCoordinator.finished(profile);super.onDestroy();}
+    @Override protected void onResume(){super.onResume();handler.removeCallbacks(backgroundTimeout);if(closed||isFinishing())return;cancelled.set(false);resumed=true;if(web!=null&&(!pageLoaded||web.getUrl()==null)&&live())web.loadUrl(upgradeLoginUrl(PortalAccess.loginUrl()));}
+    @Override protected void onPause(){cancelled.set(true);resumed=false;automatic=false;cancelPending();if(web!=null)web.stopLoading();handler.removeCallbacks(backgroundTimeout);if(!closed&&!isFinishing())handler.postDelayed(backgroundTimeout,BACKGROUND_TIMEOUT_MS);super.onPause();}
+    @Override protected void onDestroy(){cancelled.set(true);closed=true;pending=null;launchCredentials=null;handler.removeCallbacksAndMessages(null);worker.shutdownNow();if(password!=null)password.setText("");if(web!=null){web.stopLoading();web.destroy();web=null;}releaseResources();super.onDestroy();}
+    private void releaseResources(){if(lease!=null){lease.close();lease=null;}if(owned){owned=false;PortalSessionCoordinator.finished(profile);}}
     private int dp(int value){return (int)(getResources().getDisplayMetrics().density*value+.5f);}
     private TextView text(String value,int size){TextView v=new TextView(this);v.setText(value);v.setTextSize(size);v.setTextColor(ReaderUi.INK);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
     private EditText field(String hint,int type){EditText v=new EditText(this);v.setHint(hint);v.setTextSize(16);v.setSingleLine(true);v.setInputType(type);v.setSaveEnabled(false);if(Build.VERSION.SDK_INT>=26)v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);nativeForm.addView(v,new LinearLayout.LayoutParams(-1,dp(52)));return v;}

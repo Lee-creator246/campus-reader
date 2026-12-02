@@ -83,4 +83,49 @@ public class PortalLoginLayoutTest {
             assertFalse(((java.util.concurrent.atomic.AtomicBoolean)field(a,"cancelled")).get());
         }finally{a.onDestroy();org.campusreader.config.CampusSite.clear();PortalAccess.invalidate();}
     }
+    @Test public void onPauseTimeoutFinishesActivityAndReleasesSyncGateAndCoordinator()throws Exception{
+        org.campusreader.config.CampusSite.install(org.campusreader.config.BuptPreset.profile());
+        PortalLoginActivity a=Robolectric.buildActivity(PortalLoginActivity.class).get();
+        String profile=MediaSafety.readerProfile("student-test");
+        try{
+            setField(a,"account","student-test");
+            setField(a,"site",org.campusreader.config.CampusSite.scopeId());
+            setField(a,"profile",profile);
+            ReaderPreferences prefs=new ReaderPreferences(a);
+            setField(a,"prefs",prefs);
+            setField(a,"generation",prefs.getPortalGeneration());
+            assertTrue(PortalSessionCoordinator.acquire(a,profile,false));
+            setField(a,"owned",true);
+            SyncGate.Lease lease=SyncGate.tryAcquire(profile);
+            assertNotNull(lease);
+            setField(a,"lease",lease);
+            java.lang.reflect.Method build=PortalLoginActivity.class.getDeclaredMethod("build");build.setAccessible(true);build.invoke(a);
+            setField(a,"resumed",true);setField(a,"pageLoaded",true);
+
+            assertTrue(SyncGate.isBusy());
+            assertFalse(PortalSessionCoordinator.acquire(a,profile,false));
+
+            // Returning before the background timeout cancels the timer and keeps the session open.
+            a.onPause();
+            assertFalse(a.isFinishing());
+            assertTrue(SyncGate.isBusy());
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(60_000L,java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertFalse(a.isFinishing());
+            a.onResume();
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(PortalLoginActivity.BACKGROUND_TIMEOUT_MS,java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertFalse(a.isFinishing());
+            assertTrue(SyncGate.isBusy());
+
+            // Staying paused past the background timeout closes the page and releases both locks immediately.
+            a.onPause();
+            assertFalse(a.isFinishing());
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(PortalLoginActivity.BACKGROUND_TIMEOUT_MS,java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertTrue(a.isFinishing());
+            assertFalse(SyncGate.isBusy());
+            SyncGate.Lease reacquired=SyncGate.tryAcquire(profile);
+            assertNotNull(reacquired);
+            reacquired.close();
+            assertTrue(PortalSessionCoordinator.acquire(a,profile,false));
+        }finally{a.onDestroy();PortalSessionCoordinator.finished(profile);org.campusreader.config.CampusSite.clear();PortalAccess.invalidate();}
+    }
 }
