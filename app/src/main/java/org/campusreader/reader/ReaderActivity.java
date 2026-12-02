@@ -128,9 +128,50 @@ public class ReaderActivity extends Activity {
         ReaderNotifications.initialize(this);
         RefreshScheduler.schedule(this);
         subscriptions.load();
-        acceptNotification(getIntent());
-        showList();
-        openPendingNotice();
+        if (state != null) {
+            restoreInstanceState(state);
+        } else {
+            acceptNotification(getIntent());
+        }
+        if (detailVisible && pendingOpenKey != null) {
+            NoticeKey key = pendingOpenKey;
+            pendingOpenKey = null;
+            detailView.open(key, this::showList);
+        } else {
+            showList();
+            openPendingNotice();
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (preferences == null || profile == null) return;
+        out.putString("state_profile", profile);
+        NoticeKey active = detailVisible ? detailView.currentKey() : null;
+        if (active == null && detailVisible) active = pendingOpenKey;
+        out.putBoolean("state_detail_visible", detailVisible && active != null);
+        if (detailVisible && active != null) {
+            out.putString("state_detail_source", active.source);
+            out.putString("state_detail_id", active.stableId);
+        }
+        listController.saveState(out);
+    }
+
+    private void restoreInstanceState(Bundle state) {
+        if (!profile.equals(state.getString("state_profile", ""))) return;
+        listController.restoreState(state);
+        if (state.getBoolean("state_detail_visible", false)) {
+            String detailSource = state.getString("state_detail_source", "");
+            String detailId = state.getString("state_detail_id", "");
+            if (detailSource != null && !detailSource.isEmpty() && detailId != null && !detailId.isEmpty()) {
+                try {
+                    pendingOpenKey = CampusNoticeStore.summaryKey(detailSource, detailId);
+                    detailVisible = true;
+                } catch (RuntimeException ignored) {
+                    detailVisible = false;
+                }
+            }
+        }
     }
 
     @Override protected void onResume() {
@@ -282,6 +323,7 @@ public class ReaderActivity extends Activity {
     protected void showList() {
         listController.rememberListPosition();
         detailVisible = false;
+        detailView.clearCurrent();
         detailView.destroy();
         list = listController.render(() -> drawer.attach(
                 findViewById(R.id.reader_drawer_layout), findViewById(R.id.reader_drawer_content)));
@@ -292,6 +334,7 @@ public class ReaderActivity extends Activity {
 
     void onWillShowDetail() {
         listController.rememberListPosition();
+        listController.captureSearchState();
         drawer.close();
         listController.cancelPendingSearch();
         detailVisible = true;

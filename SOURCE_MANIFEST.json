@@ -142,6 +142,7 @@
   "app/src/test/java/org/campusreader/reader/ReaderHttpCancellationTest.java": "4f0a70071cb5676aa6789ad036e914837c7198de79727f58357c05f843fd8e11",
   "app/src/test/java/org/campusreader/reader/ReaderLayoutTest.java": "68923e807c7b98447b8085c6778b807bb9f2c9bce95ae0b4904fcf975f05638f",
   "app/src/test/java/org/campusreader/reader/ReaderListControllerTest.java": "12905254a185063fe5375d69df93595b4b82d366016bcbd31fe44b67ff1ba8de",
+  "app/src/test/java/org/campusreader/reader/ReaderStateRestorationTest.java": "35f865a834bcb3affdee835a564e6a123de5f16e5ffa8d6bfbcf25aa1ef1a4ae",
   "app/src/test/java/org/campusreader/reader/RulePersistenceTest.java": "13603cfb3f50987ec5182d0f607718ebb5658e09e94e50bf0dc9377b3b62869e",
   "app/src/test/java/org/campusreader/reader/RuleStoreTest.java": "426790d4f69511b673f99077283fb36d74cde17bcd69be8dc04cda2dc5bb622e",
   "app/src/test/java/org/campusreader/reader/ScreenPrivacyTest.java": "cbfcdf4b1a5a4cf395d1776de352cc4b3b65a34a91069f503a536fe6dac41b73",

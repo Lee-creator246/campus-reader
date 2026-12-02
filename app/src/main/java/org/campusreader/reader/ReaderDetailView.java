@@ -36,20 +36,45 @@ final class ReaderDetailView {
 
     private final ReaderActivity activity;
     private WebView detailWeb;
+    private NoticeKey currentKey;
 
     ReaderDetailView(ReaderActivity activity) {
         this.activity = activity;
     }
 
+    NoticeKey currentKey() {
+        return currentKey;
+    }
+
+    void clearCurrent() {
+        currentKey = null;
+    }
+
     void open(NoticeKey key) {
+        open(key, null);
+    }
+
+    void open(NoticeKey key, Runnable onMissing) {
+        currentKey = key;
         final String p = activity.profile;
         final int token = activity.generation;
         activity.worker.execute(() -> {
             try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
                 CachedNotice cached = store.find(key);
-                if (cached != null) activity.ui(token, () -> show(cached));
+                if (cached != null) {
+                    activity.ui(token, () -> show(cached));
+                } else {
+                    activity.ui(token, () -> {
+                        currentKey = null;
+                        if (onMissing != null) onMissing.run();
+                    });
+                }
             } catch (Exception e) {
-                activity.ui(token, () -> activity.message("无法打开缓存正文。"));
+                activity.ui(token, () -> {
+                    currentKey = null;
+                    if (onMissing != null) onMissing.run();
+                    activity.message("无法打开缓存正文。");
+                });
             }
         });
     }
@@ -59,6 +84,7 @@ final class ReaderDetailView {
     }
 
     void show(CachedNotice cached, CampusNotice displayed) {
+        currentKey = cached.content.key;
         activity.onWillShowDetail();
         final CampusNotice notice = displayed == null ? cached.content : displayed;
         final String p = activity.profile;

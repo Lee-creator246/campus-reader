@@ -10,6 +10,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.TextWatcher;
@@ -94,6 +95,8 @@ final class ReaderListController {
     private String savedListScope = "";
     private String listScope = "";
     private boolean restoreListPending;
+    private boolean searchVisible;
+    private String searchDraft = "";
     private long matchingCount;
 
     ReaderListController(ReaderActivity activity) {
@@ -163,21 +166,28 @@ final class ReaderListController {
         searchInput.setTextColor(INK);
         searchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         searchInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(256)});
-        searchInput.setText(libraryFilter.search);
+        String initialSearch = searchVisible || !searchDraft.isEmpty() ? searchDraft : libraryFilter.search;
+        searchDraft = initialSearch;
+        searchInput.setText(initialSearch);
+        searchInput.setSelection(initialSearch.length());
         searchRow.addView(searchInput, new LinearLayout.LayoutParams(0, ReaderUi.dp(activity, 48), 1));
         searchRow.addView(icon("close", "清空并收起搜索", v -> {
+            searchVisible = false;
+            searchDraft = "";
             searchInput.setText("");
             searchRow.setVisibility(View.GONE);
             activity.hideKeyboard();
         }), new LinearLayout.LayoutParams(ReaderUi.dp(activity, 48), ReaderUi.dp(activity, 48)));
-        searchRow.setVisibility(libraryFilter.search.isEmpty() ? View.GONE : View.VISIBLE);
+        searchVisible = searchVisible || !initialSearch.isEmpty();
+        searchRow.setVisibility(searchVisible ? View.VISIBLE : View.GONE);
         root.addView(searchRow);
         searchInput.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence t, int start, int count, int after) {}
 
             public void onTextChanged(CharSequence t, int start, int before, int count) {
                 cancelPendingSearch();
-                final String value = t.toString().trim();
+                searchDraft = t.toString();
+                final String value = searchDraft.trim();
                 pendingSearch = () -> {
                     ReaderFilterState currentFilter = activity.libraryFilter;
                     currentFilter.search = value;
@@ -266,11 +276,85 @@ final class ReaderListController {
     }
 
     void rememberListPosition() {
-        if (list != null && !activity.detailVisible) {
+        if (list != null && !activity.detailVisible && !restoreListPending) {
             savedListScope = listScope;
             savedListPosition = list.getFirstVisiblePosition();
             View first = list.getChildAt(0);
             savedListTop = first == null ? 0 : first.getTop();
+        }
+    }
+
+    void captureSearchState() {
+        if (searchInput != null && !activity.detailVisible) {
+            searchVisible = ((View) searchInput.getParent()).getVisibility() == View.VISIBLE;
+            searchDraft = searchInput.getText().toString();
+        }
+    }
+
+    void saveState(Bundle out) {
+        rememberListPosition();
+        captureSearchState();
+        out.putString("state_source", activity.source);
+        out.putString("state_source_title", activity.sourceTitle);
+        out.putInt("state_filter", activity.filter);
+        out.putBoolean("state_recommended", activity.recommended);
+        out.putBoolean("state_priority_only", activity.priorityOnly);
+        out.putString("state_topic", activity.selectedTopic);
+        out.putInt("state_visible_limit", activity.visibleLimit);
+        if (activity.libraryFilter != null) {
+            out.putString("state_filter_search", activity.libraryFilter.search);
+            out.putString("state_filter_include", activity.libraryFilter.include);
+            out.putString("state_filter_exclude", activity.libraryFilter.exclude);
+            out.putBoolean("state_filter_all_tags", activity.libraryFilter.allTags);
+            long[] tagIds = new long[activity.libraryFilter.tags.size()];
+            int idx = 0;
+            for (Long id : activity.libraryFilter.tags) tagIds[idx++] = id;
+            out.putLongArray("state_filter_tags", tagIds);
+        }
+        out.putInt("list_pos", savedListPosition);
+        out.putInt("list_top", savedListTop);
+        out.putString("list_scope", savedListScope);
+        out.putBoolean("search_visible", searchVisible);
+        out.putString("search_draft", searchDraft);
+    }
+
+    void restoreState(Bundle state) {
+        String savedSource = state.getString("state_source", "");
+        if (savedSource != null && !savedSource.isEmpty()) activity.source = savedSource;
+        String savedTitle = state.getString("state_source_title", "");
+        if (savedTitle != null && !savedTitle.isEmpty()) activity.sourceTitle = savedTitle;
+        activity.filter = state.getInt("state_filter", 0);
+        activity.recommended = state.getBoolean("state_recommended", activity.recommended);
+        activity.priorityOnly = state.getBoolean("state_priority_only", false);
+        String savedTopic = state.getString("state_topic", "");
+        activity.selectedTopic = savedTopic == null ? "" : savedTopic;
+        activity.visibleLimit = Math.max(100, Math.min(1000, state.getInt("state_visible_limit", 100)));
+        ReaderFilterState restored = new ReaderFilterState();
+        String sSearch = state.getString("state_filter_search", activity.libraryFilter.search);
+        String sInclude = state.getString("state_filter_include", activity.libraryFilter.include);
+        String sExclude = state.getString("state_filter_exclude", activity.libraryFilter.exclude);
+        restored.search = sSearch == null ? "" : sSearch;
+        restored.include = sInclude == null ? "" : sInclude;
+        restored.exclude = sExclude == null ? "" : sExclude;
+        restored.allTags = state.getBoolean("state_filter_all_tags", activity.libraryFilter.allTags);
+        long[] tagIds = state.getLongArray("state_filter_tags");
+        if (tagIds != null) {
+            for (long id : tagIds) {
+                if (id > 0) restored.tags.add(id);
+            }
+        }
+        activity.libraryFilter = restored;
+        savedListPosition = Math.max(0, state.getInt("list_pos", 0));
+        savedListTop = state.getInt("list_top", 0);
+        String scope = state.getString("list_scope", "");
+        savedListScope = scope == null ? "" : scope;
+        searchVisible = state.getBoolean("search_visible", false);
+        String draft = state.getString("search_draft", "");
+        searchDraft = draft == null ? "" : draft;
+        String trimmed = searchDraft.trim();
+        if (!trimmed.equals(activity.libraryFilter.search)) {
+            activity.libraryFilter.search = trimmed;
+            activity.libraryFilter.save(activity.preferences, activity.profile);
         }
     }
 
@@ -284,6 +368,8 @@ final class ReaderListController {
         summarySnippets.clear();
         recommendationReasons.clear();
         inFlightThumbnails.clear();
+        searchVisible = false;
+        searchDraft = "";
         rows.clear();
     }
 
@@ -294,6 +380,7 @@ final class ReaderListController {
     boolean closeSearchIfVisible() {
         if (searchInput != null && ((View) searchInput.getParent()).getVisibility() == View.VISIBLE) {
             ((View) searchInput.getParent()).setVisibility(View.GONE);
+            searchVisible = false;
             activity.hideKeyboard();
             return true;
         }
@@ -459,6 +546,8 @@ final class ReaderListController {
     void clearFilters() {
         activity.filter = 0;
         activity.selectedTopic = "";
+        searchVisible = false;
+        searchDraft = "";
         activity.libraryFilter = new ReaderFilterState();
         activity.libraryFilter.save(activity.preferences, activity.profile);
         activity.generation++;
@@ -494,6 +583,8 @@ final class ReaderListController {
     }
 
     void selectTag(NoticeTag tag) {
+        searchVisible = false;
+        searchDraft = "";
         activity.libraryFilter = new ReaderFilterState();
         activity.libraryFilter.tags.add(tag.id);
         activity.libraryFilter.save(activity.preferences, activity.profile);
@@ -526,6 +617,8 @@ final class ReaderListController {
         activity.source = CampusPortalParser.SOURCE;
         activity.sourceTitle = "重点关注";
         activity.filter = 0;
+        searchVisible = false;
+        searchDraft = "";
         activity.libraryFilter = new ReaderFilterState();
         activity.libraryFilter.save(activity.preferences, activity.profile);
         activity.visibleLimit = 100;
@@ -543,6 +636,8 @@ final class ReaderListController {
         activity.filter = selectedFilter;
         activity.visibleLimit = 100;
         activity.nextPage = null;
+        searchVisible = false;
+        searchDraft = "";
         activity.libraryFilter = new ReaderFilterState();
         activity.libraryFilter.save(activity.preferences, activity.profile);
         activity.generation++;
@@ -554,9 +649,11 @@ final class ReaderListController {
         View parent = (View) searchInput.getParent();
         if (parent.getVisibility() == View.VISIBLE) {
             parent.setVisibility(View.GONE);
+            searchVisible = false;
             activity.hideKeyboard();
         } else {
             parent.setVisibility(View.VISIBLE);
+            searchVisible = true;
             searchInput.requestFocus();
             ((InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE))
                     .showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT);
@@ -871,6 +968,8 @@ final class ReaderListController {
                             .setNeutralButton("清除筛选", (d, w) -> {
                                 ReaderFilterState reset = new ReaderFilterState();
                                 reset.save(activity.preferences, p);
+                                searchVisible = false;
+                                searchDraft = "";
                                 applyFilterState(reset);
                                 activity.showList();
                             })
@@ -893,6 +992,8 @@ final class ReaderListController {
                             return;
                         }
                         next.save(activity.preferences, p);
+                        searchDraft = next.search;
+                        searchVisible = !next.search.isEmpty();
                         applyFilterState(next);
                         dialog.dismiss();
                         activity.showList();
