@@ -11,7 +11,6 @@ import android.net.Uri;
 import android.view.*;
 import android.webkit.*;
 import android.widget.*;
-import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import org.campusreader.auth.*;
 import org.campusreader.notices.*;
@@ -20,7 +19,6 @@ import java.io.*;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.*;
-import org.json.*;
 
 /** Native reader presentation bound to the local campus repository. */
 public class ReaderActivity extends Activity {
@@ -30,7 +28,73 @@ public class ReaderActivity extends Activity {
     private final ExecutorService images=Executors.newFixedThreadPool(2);
     private final CampusPortalParser parser=new CampusPortalParser();
     private final List<CachedNotice> rows=new ArrayList<>();
-    private final List<Subscription> subscriptions=new ArrayList<>();
+    private final SubscriptionManager subscriptions=new SubscriptionManager(this,new SubscriptionManager.Host(){
+        @Override public SharedPreferences preferences(){return preferences;}
+        @Override public String profile(){return profile;}
+        @Override public int generation(){return generation;}
+        @Override public ExecutorService network(){return network;}
+        @Override public void ui(int token,Runnable action){ReaderActivity.this.ui(token,action);}
+        @Override public void selectSource(String key,String title,int selectedFilter){ReaderActivity.this.selectSource(key,title,selectedFilter);}
+        @Override public void onSubscriptionAdded(String sourceKey,String title){
+            source=sourceKey;
+            sourceTitle=title;
+            priorityOnly=false;
+            filter=0;
+            generation++;
+            showList();
+            message("本地订阅已添加；阅读状态保存在本机。");
+        }
+        @Override public void onSubscriptionRemoved(String sourceKey){
+            if(source.equals(sourceKey)){
+                source=CampusPortalParser.SOURCE;
+                sourceTitle="校内通知";
+                generation++;
+                showList();
+            }
+        }
+    });
+    private final ReaderDrawer drawer=new ReaderDrawer(this,new ReaderDrawer.Host(){
+        @Override public String profile(){return profile;}
+        @Override public String source(){return source;}
+        @Override public String sourceTitle(){return sourceTitle;}
+        @Override public int filter(){return filter;}
+        @Override public boolean priorityOnly(){return priorityOnly;}
+        @Override public boolean isDetailVisible(){return detailVisible;}
+        @Override public boolean isBusy(){return busy;}
+        @Override public boolean isClearingSession(){return clearingSession;}
+        @Override public boolean isPortalVerified(){return portalVerified;}
+        @Override public String refreshingProfile(){return refreshingProfile;}
+        @Override public String refreshingSource(){return refreshingSource;}
+        @Override public int generation(){return generation;}
+        @Override public KeywordRules keywordRules(){return keywordRules;}
+        @Override public ReaderFilterState libraryFilter(){return libraryFilter;}
+        @Override public SubscriptionManager subscriptions(){return subscriptions;}
+        @Override public String statusText(){return ReaderActivity.this.statusText();}
+        @Override public ExecutorService worker(){return worker;}
+        @Override public void ui(int token,Runnable action){ReaderActivity.this.ui(token,action);}
+        @Override public void hideKeyboard(){ReaderActivity.this.hideKeyboard();}
+        @Override public void selectSource(String key,String title,int selectedFilter){ReaderActivity.this.selectSource(key,title,selectedFilter);}
+        @Override public void selectTag(NoticeTag tag){
+            libraryFilter=new ReaderFilterState();
+            libraryFilter.tags.add(tag.id);
+            libraryFilter.save(preferences,profile);
+            source=CampusPortalParser.SOURCE;
+            sourceTitle=tag.name;
+            priorityOnly=false;
+            filter=0;
+            generation++;
+            showList();
+        }
+        @Override public void showPriority(){ReaderActivity.this.showPriority();}
+        @Override public void openKeywordRules(){ReaderActivity.this.openKeywordRules();}
+        @Override public void showSubscriptionMenu(){subscriptions.showMenu();}
+        @Override public void manageTags(){ReaderActivity.this.manageTags();}
+        @Override public void portalLogin(){ReaderActivity.this.portalLogin();}
+        @Override public void checkCampusPortal(){ReaderActivity.this.checkCampusPortal();}
+        @Override public void connect(){ReaderActivity.this.connect();}
+        @Override public void refreshNow(){refresh(false);}
+        @Override public void openSettings(){ReaderActivity.this.openSettings();}
+    });
     private SharedPreferences preferences;
     private ReaderFilterState libraryFilter;
     private KeywordRules keywordRules;
@@ -50,7 +114,6 @@ public class ReaderActivity extends Activity {
             if(resumed&&!detailVisible)loadCache();
         }
     };
-    private TextView priorityCount;
     private String profile,source=CampusPortalParser.SOURCE,sourceTitle="校内通知";
     private volatile int generation=0;
     private volatile long foregroundRequestGeneration;
@@ -83,22 +146,17 @@ public class ReaderActivity extends Activity {
         }
     };
     private CampusPortalParser.MoreRequest nextPage;
-    private TextView status,heading,connectionStatus,connectionHint;
-    private Button refresh,more,portalButton;
+    private TextView heading;
+    private Button refresh,more;
     private ListView list;
     private TextView emptyTitle,emptyHint;
     private Button emptyAction,emptyMore;
     private NoticeAdapter adapter;
     private WebView detailWeb;
-    private DrawerLayout nativeDrawer;
-    private ScrollView drawerScroll;
-    private LinearLayout drawerPanel;
     private Toolbar toolbar;
     private SwipeRefreshLayout swipeRefresh;
     private String viewMode;
     private long matchingCount;
-    private int drawerSequence;
-    private TextView allCount,laterCount;
     private EditText searchInput;
     private boolean cardStyle,changingSearch;
     private Runnable pendingSearch;
@@ -127,7 +185,7 @@ public class ReaderActivity extends Activity {
         keywordRules=KeywordRules.load(this,profile);
         ReaderNotifications.initialize(this);
         RefreshScheduler.schedule(this);
-        loadSubscriptions();
+        subscriptions.load();
         acceptNotification(getIntent());
         showList();
         openPendingNotice();
@@ -308,13 +366,12 @@ public class ReaderActivity extends Activity {
         }
         if(pendingSearch!=null)mainHandler.removeCallbacks(pendingSearch);
         setContentView(R.layout.reader_activity_reader);
-        nativeDrawer=findViewById(R.id.reader_drawer_layout);
         toolbar=findViewById(R.id.reader_toolbar);
         toolbar.setTitle(CampusPortalParser.SOURCE.equals(source)?"北邮人信息":sourceTitle);
         toolbar.setTitleTextColor(INK);
         toolbar.setNavigationIcon(ReaderUi.icon(this,"menu",INK));
         toolbar.setNavigationContentDescription("打开导航");
-        toolbar.setNavigationOnClickListener(v->showSources());
+        toolbar.setNavigationOnClickListener(v->drawer.toggle());
         toolbar.getMenu().clear();
         toolbar.getMenu().add(0,1,0,"阅读选项").setIcon(ReaderUi.icon(this,"eye",INK)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         toolbar.getMenu().add(0,2,1,"搜索通知").setIcon(ReaderUi.icon(this,"search",INK)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
@@ -440,25 +497,7 @@ public class ReaderActivity extends Activity {
             showPreview(rows.get(pos));
             return true;
         });
-        View drawerHost=findViewById(R.id.reader_drawer_content);
-        if(drawerHost instanceof ScrollView)drawerScroll=(ScrollView)drawerHost;
-        else{
-            drawerScroll=new ScrollView(this);
-            ((android.view.ViewGroup)drawerHost).addView(drawerScroll);
-        }
-        drawerPanel=column();
-        drawerPanel.setBackgroundColor(ReaderUi.SURFACE);
-        drawerScroll.addView(drawerPanel);
-        populateDrawer();
-        nativeDrawer.addDrawerListener(new DrawerLayout.SimpleDrawerListener(){
-            @Override public void onDrawerOpened(View view){
-                hideKeyboard();
-                populateDrawer();
-            }
-            @Override public void onDrawerSlide(View view,float offset){
-                if(offset>0)hideKeyboard();
-            }
-        });
+        drawer.attach(findViewById(R.id.reader_drawer_layout),findViewById(R.id.reader_drawer_content));
         refresh=null;
         syncProgress=null;
         restoreListPending=true;
@@ -613,7 +652,7 @@ public class ReaderActivity extends Activity {
                 for(NoticeKey key:keys)store.setRead(key,true);
                 ui(token,()->{
                     loadCache();
-                    populateDrawer();
+                    drawer.populate();
                 });
             }catch(Exception e){
                 ui(token,()->message("部分阅读状态未能保存，请刷新列表确认。"));
@@ -625,7 +664,7 @@ public class ReaderActivity extends Activity {
         return busy&&profile.equals(refreshingProfile)&&source.equals(refreshingSource)?refreshMessage:lastMessage;
     }
     private void renderStatus(){
-        if(status!=null&&!detailVisible)status.setText(statusText());
+        drawer.renderStatus();
     }
     private void updateBusy(){
         if(swipeRefresh!=null&&!detailVisible)swipeRefresh.setRefreshing(busy&&source.equals(refreshingSource));
@@ -639,25 +678,7 @@ public class ReaderActivity extends Activity {
         renderStatus();
     }
     private void updateConnectionStatus(){
-        if(connectionStatus==null)return;
-        boolean checking=busy&&profile.equals(refreshingProfile)&&CampusPortalParser.SOURCE.equals(refreshingSource);
-        boolean ready=PortalAccess.isReady(this);
-        connectionStatus.setText(PortalAccess.routeLabel(this)+" · "+(checking?"正在同步":portalVerified?"门户已验证":"门户待检查"));
-        if(connectionHint!=null){
-            long last=new ReaderPreferences(this).getLastSuccessfulMillis(profile);
-            connectionHint.setText("校内优先直连，校外按需连接 VPN"+(last>0?"\n上次完整同步："+android.text.format.DateFormat.format("MM-dd HH:mm",last):"\n尚未完成一次同步"));
-        }
-        if(portalButton!=null){
-            boolean enabled=!busy&&!clearingSession;
-            portalButton.setEnabled(enabled);
-            portalButton.setAlpha(enabled?1f:.38f);
-            portalButton.setText(ready?"检查并刷新门户":"登录 / 恢复连接");
-            portalButton.setOnClickListener(v->{
-                closeDrawer();
-                if(ready)checkCampusPortal();
-                else connect();
-            });
-        }
+        drawer.updateConnectionStatus();
     }
 
     private void renderQuickTags(List<NoticeTag> tags){
@@ -685,7 +706,7 @@ public class ReaderActivity extends Activity {
     private void message(String value){
         lastMessage=value;
         renderStatus();
-        if(resumed&&!detailVisible&&nativeDrawer!=null&&!nativeDrawer.isDrawerOpen(androidx.core.view.GravityCompat.START))
+        if(resumed&&!detailVisible&&drawer.isAttached()&&!drawer.isOpen())
             Toast.makeText(this,value,Toast.LENGTH_SHORT).show();
     }
     private void refreshUi(long requestId,String requestProfile,Runnable action){
@@ -695,36 +716,11 @@ public class ReaderActivity extends Activity {
     }
 
     private void closeDrawer(){
-        if(nativeDrawer!=null)nativeDrawer.closeDrawer(androidx.core.view.GravityCompat.START);
+        drawer.close();
     }
     void checkCampusPortal(){
         if(!CampusPortalParser.SOURCE.equals(source))selectSource(CampusPortalParser.SOURCE,"校内通知",0);
         refresh(false);
-    }
-    private void drawerSection(LinearLayout panel,String value){
-        TextView label=text(value,12,MUTED);
-        label.setPadding(dp(16),dp(20),dp(16),dp(8));
-        panel.addView(label);
-    }
-    private TextView drawerItem(LinearLayout panel,String image,String value,boolean selected,Runnable action){
-        View item=getLayoutInflater().inflate(R.layout.reader_item_list_group,panel,false);
-        ImageView symbol=item.findViewById(R.id.reader_image);
-        symbol.setImageDrawable(ReaderUi.icon(this,image,selected?BLUE:MUTED));
-        TextView label=item.findViewById(R.id.reader_text);
-        label.setText(value);
-        label.setTextColor(selected?BLUE:INK);
-        TextView count=item.findViewById(R.id.reader_textCount);
-        count.setText("");
-        item.findViewById(R.id.reader_ll_selected).setBackgroundColor(BLUE);
-        item.findViewById(R.id.reader_ll_selected).setVisibility(selected?View.VISIBLE:View.INVISIBLE);
-        ReaderUi.selectable(item,selected?ReaderUi.TINT:ReaderUi.SURFACE);
-        item.setContentDescription(value);
-        item.setOnClickListener(v->{
-            closeDrawer();
-            action.run();
-        });
-        panel.addView(item);
-        return count;
     }
     private void selectSource(String key,String title,int selectedFilter){
         selectedTopic="";
@@ -739,130 +735,6 @@ public class ReaderActivity extends Activity {
         libraryFilter.save(preferences,profile);
         generation++;
         showList();
-    }
-    private void showSources(){
-        if(nativeDrawer!=null&&!detailVisible){
-            hideKeyboard();
-            if(nativeDrawer.isDrawerOpen(androidx.core.view.GravityCompat.START))closeDrawer();
-            else nativeDrawer.openDrawer(androidx.core.view.GravityCompat.START);
-        }
-    }
-    private void populateDrawer(){
-        if(drawerPanel==null||detailVisible)return;
-        final int drawerRequest=++drawerSequence;
-        drawerPanel.removeAllViews();
-        View header=getLayoutInflater().inflate(R.layout.reader_list_header,drawerPanel,false);
-        ((TextView)header.findViewById(R.id.reader_user_name)).setText("北邮人信息");
-        ((TextView)header.findViewById(R.id.reader_user_email)).setText("与你有关的校园信息");
-        ((ImageView)header.findViewById(R.id.reader_user_image)).setImageDrawable(ReaderUi.icon(this,"book",BLUE));
-        header.findViewById(R.id.reader_image_drop).setVisibility(View.GONE);
-        drawerPanel.addView(header);
-        allCount=
-                drawerItem(drawerPanel,"book","全部校内通知",CampusPortalParser.SOURCE.equals(source)&&filter==0&&!priorityOnly
-                &&libraryFilter.tags.isEmpty()&&sourceTitle.equals("全部校内通知"),()->selectSource(CampusPortalParser.SOURCE,"全部校内通知",0));
-        laterCount=drawerItem(drawerPanel,"star","稍后读",filter==2&&!priorityOnly,()->selectSource(CampusPortalParser.SOURCE,"稍后读",2));
-        priorityCount=drawerItem(drawerPanel,"eye","重点关注",priorityOnly,()->showPriority());
-        drawerItem(drawerPanel,"settings","关键词规则",false,()->openKeywordRules());
-        drawerItem(drawerPanel,"refresh","刷新与提醒记录",false,
-                ()->startActivity(new Intent(this,NotificationHistoryActivity.class).putExtra(NotificationHistoryActivity.EXTRA_PROFILE,profile)));
-        drawerItem(drawerPanel,"summary","AI 摘要服务",false,
-                ()->startActivity(new Intent(this,AiSettingsActivity.class).putExtra(AiSettingsActivity.EXTRA_PROFILE,profile)));
-        drawerItem(drawerPanel,"book","政策资料库",false,()->startActivity(new Intent(this,PolicyLibraryActivity.class).putExtra("profile",profile)));
-        drawerSection(drawerPanel,"订阅");
-        drawerItem(drawerPanel,"feed","校内通知",CampusPortalParser.SOURCE.equals(source)&&filter!=2&&!priorityOnly&&libraryFilter.tags.isEmpty()
-                &&!sourceTitle.equals("全部校内通知"),()->selectSource(CampusPortalParser.SOURCE,"校内通知",0));
-        for(Subscription subItem:subscriptions)
-            drawerItem(drawerPanel,"feed",subItem.title,RssParser.source(subItem.url)
-                    .equals(source),()->selectSource(RssParser.source(subItem.url),subItem.title,0));
-        drawerItem(drawerPanel,"link","添加 / 管理订阅",false,()->subscriptionMenu());
-        drawerSection(drawerPanel,"标签");
-        LinearLayout tagsPanel=column();
-        drawerPanel.addView(tagsPanel);
-        drawerItem(drawerPanel,"tag","管理标签",false,()->manageTags());
-        drawerSection(drawerPanel,"校园访问");
-        connectionStatus=text("",12,MUTED);
-        connectionStatus.setPadding(dp(16),0,dp(16),dp(8));
-        drawerPanel.addView(connectionStatus);
-        connectionHint=text("",12,MUTED);
-        connectionHint.setPadding(dp(16),0,dp(16),dp(8));
-        drawerPanel.addView(connectionHint);
-        drawerItem(drawerPanel,"settings","关注偏好",false,
-                ()->startActivity(new Intent(this,InterestsActivity.class).putExtra(InterestsActivity.EXTRA_PROFILE,profile)));
-        drawerItem(drawerPanel,"eye","体验反馈",false,()->startActivity(new Intent(this,SurveyActivity.class).putExtra(SurveyActivity.EXTRA_PROFILE,profile)));
-        drawerItem(drawerPanel,"link","账号与校园连接",false,()->startActivity(new Intent(this,LoginActivity.class).putExtra(LoginActivity.EXTRA_MANAGE,true)));
-        portalButton=button("检查 / 登录信息门户",v->{
-            closeDrawer();
-            portalLogin();
-        });
-        portalButton.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-        portalButton.setPadding(dp(56),0,dp(16),0);
-        drawerPanel.addView(portalButton,new LinearLayout.LayoutParams(-1,dp(48)));
-        drawerItem(drawerPanel,"refresh","刷新通知",false,()->refresh(false));
-        status=text(statusText(),12,MUTED);
-        status.setPadding(dp(16),dp(4),dp(16),dp(12));
-        drawerPanel.addView(status);
-        View separator=new View(this);
-        separator.setBackgroundColor(ReaderUi.LINE);
-        drawerPanel.addView(separator,new LinearLayout.LayoutParams(-1,dp(1)));
-        drawerItem(drawerPanel,"download","下载文件",false,()->MediaActions.viewDownloads(this));
-        View settingsRow=getLayoutInflater().inflate(R.layout.reader_list_footer,drawerPanel,false);
-        ((TextView)settingsRow.findViewById(R.id.reader_text_settings)).setText("设置");
-        settingsRow.findViewById(R.id.reader_ll_settings).setOnClickListener(v->{
-            closeDrawer();
-            openSettings();
-        });
-        drawerPanel.addView(settingsRow);
-        final int token=generation;
-        final String p=profile;
-        final LinearLayout current=drawerPanel;
-        final KeywordRules rules=keywordRules;
-        worker.execute(()->{
-            try(CampusNoticeStore store=new CampusNoticeStore(this,p)){
-                List<NoticeTag> tags=store.listTags();
-                long unread=store.count(rules.apply(NoticeQuery.builder(CampusPortalParser.SOURCE).unreadOnly(true),false).build()),
-                        saved=store.count(rules.apply(NoticeQuery.builder(CampusPortalParser.SOURCE).laterOnly(true),false).build()),
-                        focused=focusedCount(store,rules,p);
-                ui(token,()->{
-                    if(drawerPanel!=current||detailVisible||drawerRequest!=drawerSequence)return;
-                    allCount.setText(unread==0?"":Long.toString(unread));
-                    laterCount.setText(saved==0?"":Long.toString(saved));
-                    priorityCount.setText(focused==0?"":Long.toString(focused));
-                    for(NoticeTag tag:tags)drawerItem(tagsPanel,"tag",tag.name,libraryFilter.tags.contains(tag.id),()->{
-                        libraryFilter=new ReaderFilterState();
-                        libraryFilter.tags.add(tag.id);
-                        libraryFilter.save(preferences,profile);
-                        source=CampusPortalParser.SOURCE;
-                        sourceTitle=tag.name;
-                        priorityOnly=false;
-                        filter=0;
-                        generation++;
-                        showList();
-                    });
-                });
-            }catch(Exception ignored){}
-        });
-        updateConnectionStatus();
-    }
-
-    private long focusedCount(CampusNoticeStore store,KeywordRules rules,String owner){
-        long count=0;
-        for(CachedNotice notice:store.query(rules.apply(NoticeQuery.builder(CampusPortalParser.SOURCE).unreadOnly(true).page(1000,0),false).build()))
-            if(!RecommendationEngine.priorityReason(this,owner,notice,rules).isEmpty())count++;
-        return count;
-    }
-
-    private void subscriptionMenu(){
-        List<String> names=new ArrayList<>();
-        for(Subscription s:subscriptions)names.add(s.title);
-        names.add("添加 RSS / Atom 订阅");
-        names.add("管理本地订阅");
-        new AlertDialog.Builder(this).setTitle("其他订阅").setItems(names.toArray(new String[0]),(d,index)->{
-            if(index<subscriptions.size()){
-                Subscription s=subscriptions.get(index);
-                selectSource(RssParser.source(s.url),s.title,0);
-            }else if(index==subscriptions.size())addSubscription();
-            else manageSubscriptions();
-        }).setNegativeButton("返回",null).show();
     }
     private void loadCache() {
         final String p=profile,s=source,queryScope=scope(),topic=selectedTopic;
@@ -987,7 +859,7 @@ public class ReaderActivity extends Activity {
         final String p=profile,s=source;
         final long requestId=++refreshSequence;
         final CampusPortalParser.MoreRequest request=loadMore?nextPage:null;
-        final Subscription subscription=subscription(s);
+        final SubscriptionManager.Subscription subscription=subscriptions.find(s);
         refreshingProfile=p;
         refreshingSource=s;
         refreshMessage=loadMore?"正在加载下一页…":campus?"正在检查门户…":"正在更新订阅…";
@@ -1055,14 +927,7 @@ public class ReaderActivity extends Activity {
                         }
                     });
                 } else {
-                    if(subscription==null)throw new IOException("Subscription no longer exists");
-                    ReaderHttp.Response response=ReaderHttp.get(subscription.url,5*1024*1024,false);
-                    if(response.status!=200)throw new IOException("Feed HTTP "+response.status);
-                    RssParser.Feed feed=RssParser.parse(subscription.url,response.url,response.text());
-                    try(CampusNoticeStore store=new CampusNoticeStore(this,p)){
-                        store.upsert(feed.items,System.currentTimeMillis());
-                    }
-                    ImageCacheMaintenance.prune(this,p);
+                    RssParser.Feed feed=subscriptions.refresh(this,p,subscription);
                     refreshUi(requestId,p,()->message("订阅已更新 "+feed.items.size()+" 篇；阅读状态与标签保留。"));
                 }
             }catch(Exception error){
@@ -1318,7 +1183,7 @@ public class ReaderActivity extends Activity {
         final String p=profile;
         final int token=generation;
         final boolean campus=CampusPortalParser.SOURCE.equals(cached.content.key.source);
-        final Subscription feed=subscription(cached.content.key.source);
+        final SubscriptionManager.Subscription feed=subscriptions.find(cached.content.key.source);
         if(campus&&!PortalAccess.isReady(this)){
             connect();
             return;
@@ -1344,12 +1209,7 @@ public class ReaderActivity extends Activity {
                     notice=parser.parseDetail(response.url,response.status,response.text()).notice;
                 }
                 else if(feed!=null){
-                    ReaderHttp.Response response=ReaderHttp.get(feed.url,5*1024*1024,false,cancelled);
-                    if(response.status!=200)throw new IOException();
-                    for(CampusNotice item:RssParser.parse(feed.url,response.url,response.text()).items)if(item.key.equals(cached.content.key)){
-                        notice=item;
-                        break;
-                    }
+                    notice=subscriptions.refetchNotice(feed,cached.content.key,cancelled);
                 }
                 if(notice==null||!notice.key.equals(cached.content.key))throw new IOException();
                 guard.check();
@@ -1866,107 +1726,6 @@ public class ReaderActivity extends Activity {
         for(NoticeTag tag:tags)b.append("   #").append(tag.name);
         return b.toString();
     }
-    private void addSubscription() {
-        EditText input=new EditText(this);
-        input.setHint("https://example.org/feed.xml");
-        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("添加本地 RSS / Atom 订阅").setView(input).setPositiveButton("验证并添加",null)
-                .setNegativeButton("取消",null).create();
-        dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            String url=input.getText().toString().trim();
-            try{
-                if(!url.startsWith("https://"))throw new IOException();
-                ReaderHttp.checked(url,false);
-            }catch(Exception e){
-                input.setError("请输入完整 HTTPS 订阅地址");
-                return;
-            }
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-            final String p=profile;
-            final int token=generation;
-            network.execute(()->{
-                try{
-                    ReaderHttp.Response response=ReaderHttp.get(url,5*1024*1024,false);
-                    if(response.status!=200)throw new IOException();
-                    RssParser.Feed feed=RssParser.parse(url,response.url,response.text());
-                    try(CampusNoticeStore store=new CampusNoticeStore(this,p)){
-                        store.upsert(feed.items,System.currentTimeMillis());
-                    }
-                    ui(token,()->{
-                        Subscription found=subscription(RssParser.source(url));
-                        if(found==null)subscriptions.add(new Subscription(url,feed.title));
-                        saveSubscriptions();
-                        source=RssParser.source(url);
-                        sourceTitle=feed.title;
-                        priorityOnly=false;
-                        filter=0;
-                        generation++;
-                        dialog.dismiss();
-                        showList();
-                        message("本地订阅已添加；阅读状态保存在本机。");
-                    });
-                }catch(Exception e){
-                    ui(token,()->{
-                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
-                        input.setError("无法读取有效 RSS / Atom，请检查地址与网络");
-                    });
-                }
-            });
-        });
-    }
-    private void manageSubscriptions(){
-        if(subscriptions.isEmpty()){
-            Toast.makeText(this,"尚无本地 RSS / Atom 订阅",Toast.LENGTH_SHORT).show();
-            return;
-        }
-        String[] names=new String[subscriptions.size()];
-        for(int i=0;i<names.length;i++)names[i]=subscriptions.get(i).title;
-        new AlertDialog.Builder(this).setTitle("移除本地订阅（保留缓存）").setItems(names,(d,index)->{
-            Subscription removed=subscriptions.remove(index);
-            saveSubscriptions();
-            if(source.equals(RssParser.source(removed.url))){
-                source=CampusPortalParser.SOURCE;
-                sourceTitle="校内通知";
-                generation++;
-                showList();
-            }
-        }).show();
-    }
-    private Subscription subscription(String key){
-        for(Subscription s:subscriptions)if(RssParser.source(s.url).equals(key))return s;
-        return null;
-    }
-    private static final class Subscription {
-        final String url,title;
-        Subscription(String url,String title){
-            this.url=url;
-            this.title=title;
-        }
-    }
-    private void loadSubscriptions(){
-        try{
-            JSONArray a=new JSONArray(preferences.getString("subscriptions","[]"));
-            for(int i=0;i<a.length();i++){
-                JSONObject o=a.getJSONObject(i);
-                subscriptions.add(new Subscription(o.getString("url"),o.getString("title")));
-            }
-        }catch(JSONException ignored){}
-    }
-    private void saveSubscriptions(){
-        JSONArray a=new JSONArray();
-        try{
-            for(Subscription s:subscriptions){
-                JSONObject o=new JSONObject();
-                o.put("url",s.url);
-                o.put("title",s.title);
-                a.put(o);
-            }
-            preferences.edit().putString("subscriptions",a.toString()).apply();
-        }catch(JSONException e){
-            Toast.makeText(this,"订阅保存失败",Toast.LENGTH_LONG).show();
-        }
-    }
     private void ui(int token,Runnable action){
         runOnUiThread(()->{
             if(!isDestroyed()&&token==generation)action.run();
@@ -2018,7 +1777,7 @@ public class ReaderActivity extends Activity {
         return text.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;");
     }
     @Override public void onBackPressed(){
-        if(nativeDrawer!=null&&nativeDrawer.isDrawerOpen(androidx.core.view.GravityCompat.START))closeDrawer();
+        if(drawer.isOpen())drawer.close();
         else if(detailVisible)showList();
         else if(searchInput!=null&&((View)searchInput.getParent()).getVisibility()==View.VISIBLE){
             ((View)searchInput.getParent()).setVisibility(View.GONE);
