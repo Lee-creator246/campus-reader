@@ -78,7 +78,7 @@ public class AiUiTest {
         // Pure-module tests may clear CampusSite independently of the Android loader's static flag.
         // Install this test's own default configuration; never rely on another sandbox's startup.
         app.getSharedPreferences("campus-configuration",0).edit().clear().commit();
-        for(String field:new String[]{"loaded","consent","changing","restartRequired"})ReflectionHelpers.setStaticField(CampusConfiguration.class,field,false);
+        for(String field:new String[]{"loaded","consent"})ReflectionHelpers.setStaticField(CampusConfiguration.class,field,false);
         org.campusreader.config.CampusSite.clear();CampusConfiguration.load(app);
         app.getSharedPreferences("portal-account",0).edit().clear().commit();PortalAccess.invalidate();
         app.getSharedPreferences("reader-local",0).edit().clear()

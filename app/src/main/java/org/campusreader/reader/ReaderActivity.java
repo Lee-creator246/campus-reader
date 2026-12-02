@@ -1,7 +1,6 @@
 package org.campusreader.reader;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -33,6 +32,8 @@ import java.util.function.BooleanSupplier;
 
 /** Native reader presentation bound to the local campus repository. */
 public class ReaderActivity extends Activity {
+    private enum CampusState { READY, TUNNEL_DISCONNECTED, ACCOUNT_CHANGED }
+
     private static final int AUTH = 100;
     private static final int PORTAL = 102;
 
@@ -73,7 +74,6 @@ public class ReaderActivity extends Activity {
     int visibleLimit = 100;
     boolean busy = false;
     boolean detailVisible = false;
-    boolean clearingSession = false;
     boolean attemptedAutoRefresh = false;
     private long refreshSequence;
     String refreshingProfile = "";
@@ -136,15 +136,6 @@ public class ReaderActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (isFinishing() || preferences == null) return;
-        if (CampusConfiguration.requiresRestart()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("配置已保存")
-                    .setMessage("请关闭并重新打开应用，使新的校园配置生效。")
-                    .setCancelable(false)
-                    .setPositiveButton("关闭应用", (dialog, which) -> closeForConfiguration())
-                    .show();
-            return;
-        }
         if (pausedAt > 0 && SystemClock.elapsedRealtime() - pausedAt >= 60_000L) {
             attemptedAutoRefresh = false;
             portalPrompted = false;
@@ -220,10 +211,8 @@ public class ReaderActivity extends Activity {
                 attemptedAutoRefresh = false;
                 portalVerified = false;
                 portalPrompted = false;
-                clearingSession = true;
-                showList();
                 // Account selection clears the previous session before login. Do not erase the newly verified cookies here.
-                clearingSession = false;
+                showList();
                 drawer.updateConnectionStatus();
             }
         }
@@ -249,7 +238,7 @@ public class ReaderActivity extends Activity {
                 filter = 0;
                 applyAccount();
                 showList();
-                if (!clearingSession) refresh(false);
+                refresh(false);
             }
         }
     }
@@ -348,13 +337,6 @@ public class ReaderActivity extends Activity {
         startActivity(new Intent(this, LoginActivity.class));
     }
 
-    private void closeForConfiguration() {
-        RefreshScheduler.cancel(this);
-        ReaderNotifications.clearAll(this);
-        finishAffinity();
-        mainHandler.postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 150);
-    }
-
     void checkCampusPortal() {
         if (!CampusPortalParser.SOURCE.equals(source)) {
             listController.selectSource(CampusPortalParser.SOURCE, "校内通知", 0);
@@ -388,7 +370,7 @@ public class ReaderActivity extends Activity {
 
     private void refreshAfterPortalLogin(String loginProfile) {
         if (loginProfile == null || !loginProfile.equals(profile)
-                || campusState(loginProfile) == PortalBatchDownloader.State.ACCOUNT_CHANGED) {
+                || campusState(loginProfile) == CampusState.ACCOUNT_CHANGED) {
             message("校园账号已变化，请使用当前账号重新登录信息门户。");
             return;
         }
@@ -408,8 +390,7 @@ public class ReaderActivity extends Activity {
 
     private boolean drainPortalRefresh() {
         if (isDestroyed() || !resumed || !deferredPortalRefresh.hasRequest() || SyncGate.isBusy()) return false;
-        if (deferredPortalRefresh.takeIfReady(
-                profile, busy, clearingSession, campusState(profile) == PortalBatchDownloader.State.READY)) {
+        if (deferredPortalRefresh.takeIfReady(profile, busy, campusState(profile) == CampusState.READY)) {
             if (!CampusPortalParser.SOURCE.equals(source)) {
                 source = CampusPortalParser.SOURCE;
                 sourceTitle = "校内通知";
@@ -424,16 +405,13 @@ public class ReaderActivity extends Activity {
     }
 
     protected void refresh(boolean loadMore) {
-        if (busy || clearingSession) return;
+        if (busy) return;
         final boolean campus = CampusPortalParser.SOURCE.equals(source);
         if (campus && !CampusConfiguration.isConfigured()) {
             message("北邮访问配置尚未就绪，请重新打开应用。");
             return;
         }
-        if (campus) {
-            applyAccount();
-            if (clearingSession) return;
-        }
+        if (campus) applyAccount();
         if (campus) attemptedAutoRefresh = true;
         if (loadMore && !campus) {
             visibleLimit = Math.min(1000, visibleLimit + 100);
@@ -477,7 +455,7 @@ public class ReaderActivity extends Activity {
                                 drawer.renderStatus();
                             }));
                     refreshUi(requestId, p, () -> {
-                        if (campusState(p) == PortalBatchDownloader.State.ACCOUNT_CHANGED) return;
+                        if (campusState(p) == CampusState.ACCOUNT_CHANGED) return;
                         nextPage = result.nextPage;
                         if (s.equals(source)) visibleLimit = Math.min(1000, visibleLimit + result.saved);
                         switch (result.status) {
@@ -535,19 +513,13 @@ public class ReaderActivity extends Activity {
         });
     }
 
-    private PortalBatchDownloader.State campusState(String expectedProfile) {
+    private CampusState campusState(String expectedProfile) {
         String account = PortalAccess.account(this);
         if (account != null && !account.trim().isEmpty() && !expectedProfile.equals(MediaSafety.readerProfile(account))) {
-            return PortalBatchDownloader.State.ACCOUNT_CHANGED;
+            return CampusState.ACCOUNT_CHANGED;
         }
         return account != null && !account.trim().isEmpty() && PortalAccess.isReady(this)
-                ? PortalBatchDownloader.State.READY : PortalBatchDownloader.State.TUNNEL_DISCONNECTED;
-    }
-
-    private void requireCampus(String expectedProfile) throws IOException {
-        if (campusState(expectedProfile) != PortalBatchDownloader.State.READY) {
-            throw new IOException("Campus authentication required");
-        }
+                ? CampusState.READY : CampusState.TUNNEL_DISCONNECTED;
     }
 
     void setFlag(NoticeKey key, boolean read, boolean value, Runnable after) {
@@ -584,10 +556,6 @@ public class ReaderActivity extends Activity {
         if (automatic && !PortalSessionCoordinator.shouldAttempt(this, profile)) return;
         if (!PortalAccess.isReady(this)) {
             if (!automatic) connect();
-            return;
-        }
-        if (clearingSession) {
-            message("正在切换校园账号，请稍后重新登录门户。");
             return;
         }
         portalLoginInFlight = true;

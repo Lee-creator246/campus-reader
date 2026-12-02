@@ -106,7 +106,7 @@ final class ReaderDrawer {
                             : "\n尚未完成一次同步"));
         }
         if (portalButton != null) {
-            boolean enabled = !activity.busy && !activity.clearingSession;
+            boolean enabled = !activity.busy;
             portalButton.setEnabled(enabled);
             portalButton.setAlpha(enabled ? 1f : .38f);
             portalButton.setText(ready ? "检查并刷新门户" : "登录 / 恢复连接");
@@ -172,10 +172,10 @@ final class ReaderDrawer {
 
         section(drawerPanel, "校园访问");
         connectionStatus = text("", 12, MUTED);
-        connectionStatus.setPadding(dp(16), 0, dp(16), dp(8));
+        connectionStatus.setPadding(ReaderUi.dp(activity, 16), 0, ReaderUi.dp(activity, 16), ReaderUi.dp(activity, 8));
         drawerPanel.addView(connectionStatus);
         connectionHint = text("", 12, MUTED);
-        connectionHint.setPadding(dp(16), 0, dp(16), dp(8));
+        connectionHint.setPadding(ReaderUi.dp(activity, 16), 0, ReaderUi.dp(activity, 16), ReaderUi.dp(activity, 8));
         drawerPanel.addView(connectionHint);
         item(drawerPanel, "settings", "关注偏好", false,
                 () -> activity.startActivity(new Intent(activity, InterestsActivity.class)
@@ -186,21 +186,21 @@ final class ReaderDrawer {
         item(drawerPanel, "link", "账号与校园连接", false,
                 () -> activity.startActivity(new Intent(activity, LoginActivity.class)
                         .putExtra(LoginActivity.EXTRA_MANAGE, true)));
-        portalButton = button("检查 / 登录信息门户", v -> {
+        portalButton = ReaderUi.button(activity, "检查 / 登录信息门户", v -> {
             close();
             activity.portalLogin();
         });
         portalButton.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        portalButton.setPadding(dp(56), 0, dp(16), 0);
-        drawerPanel.addView(portalButton, new LinearLayout.LayoutParams(-1, dp(48)));
+        portalButton.setPadding(ReaderUi.dp(activity, 56), 0, ReaderUi.dp(activity, 16), 0);
+        drawerPanel.addView(portalButton, new LinearLayout.LayoutParams(-1, ReaderUi.dp(activity, 48)));
         item(drawerPanel, "refresh", "刷新通知", false, () -> activity.refresh(false));
         status = text(activity.statusText(), 12, MUTED);
-        status.setPadding(dp(16), dp(4), dp(16), dp(12));
+        status.setPadding(ReaderUi.dp(activity, 16), ReaderUi.dp(activity, 4), ReaderUi.dp(activity, 16), ReaderUi.dp(activity, 12));
         drawerPanel.addView(status);
 
         View separator = new View(activity);
         separator.setBackgroundColor(ReaderUi.LINE);
-        drawerPanel.addView(separator, new LinearLayout.LayoutParams(-1, dp(1)));
+        drawerPanel.addView(separator, new LinearLayout.LayoutParams(-1, ReaderUi.dp(activity, 1)));
         item(drawerPanel, "download", "下载文件", false, () -> MediaActions.viewDownloads(activity));
         View settingsRow = activity.getLayoutInflater().inflate(R.layout.reader_list_footer, drawerPanel, false);
         ((TextView) settingsRow.findViewById(R.id.reader_text_settings)).setText("设置");
@@ -238,7 +238,7 @@ final class ReaderDrawer {
 
     private void section(LinearLayout panel, String value) {
         TextView label = text(value, 12, MUTED);
-        label.setPadding(dp(16), dp(20), dp(16), dp(8));
+        label.setPadding(ReaderUi.dp(activity, 16), ReaderUi.dp(activity, 20), ReaderUi.dp(activity, 16), ReaderUi.dp(activity, 8));
         panel.addView(label);
     }
 
@@ -286,23 +286,5 @@ final class ReaderDrawer {
         return v;
     }
 
-    private Button button(String value, View.OnClickListener click) {
-        Button b = new Button(activity);
-        b.setText(value);
-        b.setTextSize(14);
-        b.setTextColor(BLUE);
-        b.setAllCaps(false);
-        b.setMinWidth(dp(48));
-        b.setMinimumWidth(dp(48));
-        b.setMinHeight(dp(48));
-        b.setMinimumHeight(dp(48));
-        b.setPadding(dp(8), 0, dp(8), 0);
-        ReaderUi.selectable(b);
-        if (click != null) b.setOnClickListener(click);
-        return b;
-    }
 
-    private int dp(int value) {
-        return Math.round(value * activity.getResources().getDisplayMetrics().density);
-    }
 }

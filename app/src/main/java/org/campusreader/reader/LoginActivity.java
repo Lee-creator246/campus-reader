@@ -28,14 +28,14 @@ public final class LoginActivity extends Activity {
         manage=getIntent().getBooleanExtra(EXTRA_MANAGE,false);build();
     }
     private void build(){
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setGravity(Gravity.CENTER_VERTICAL);root.setPadding(dp(28),dp(40),dp(28),dp(32));root.setBackgroundColor(ReaderUi.SURFACE);scroll.addView(root);setContentView(scroll);
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setGravity(Gravity.CENTER_VERTICAL);root.setPadding(ReaderUi.dp(this, 28),ReaderUi.dp(this, 40),ReaderUi.dp(this, 28),ReaderUi.dp(this, 32));root.setBackgroundColor(ReaderUi.SURFACE);scroll.addView(root);setContentView(scroll);
         TextView title=text("北邮人信息",32);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);root.addView(title);
         TextView subtitle=text("登录信息门户，发现与你有关的校园消息",15);subtitle.setTextColor(ReaderUi.MUTED);add(root,subtitle,12);
         account=new EditText(this);account.setHint("学工号");account.setSingleLine(true);account.setSaveEnabled(false);account.setText(PortalAccess.account(this));add(root,account,36);
         password=new EditText(this);password.setHint("信息门户密码");password.setSingleLine(true);password.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);password.setSaveEnabled(false);add(root,password,12);
         if(Build.VERSION.SDK_INT>=26){account.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);}
         remember=new CheckBox(this);remember.setChecked(true);remember.setText("保存密码并自动登录，仅加密保存在本机");remember.setTextSize(13);add(root,remember,12);
-        login=new Button(this);login.setText("登录");login.setAllCaps(false);login.setTextColor(android.graphics.Color.WHITE);login.setMinHeight(dp(52));android.graphics.drawable.GradientDrawable primary=new android.graphics.drawable.GradientDrawable();primary.setColor(ReaderUi.BLUE);primary.setCornerRadius(dp(12));login.setBackground(primary);add(root,login,24);login.setOnClickListener(v->begin(false));
+        login=new Button(this);login.setText("登录");login.setAllCaps(false);login.setTextColor(android.graphics.Color.WHITE);login.setMinHeight(ReaderUi.dp(this, 52));android.graphics.drawable.GradientDrawable primary=new android.graphics.drawable.GradientDrawable();primary.setColor(ReaderUi.BLUE);primary.setCornerRadius(ReaderUi.dp(this, 12));login.setBackground(primary);add(root,login,24);login.setOnClickListener(v->begin(false));
         status=text("优先直连门户，校外按需连接 VPN",14);status.setTextColor(ReaderUi.MUTED);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);add(root,status,16);
         Button cached=new Button(this);cached.setText("阅读本机缓存");cached.setAllCaps(false);cached.setTextColor(ReaderUi.BLUE);add(root,cached,12);cached.setOnClickListener(v->{if(PortalAccess.account(this).isEmpty()){status.setText("尚无门户账号缓存，请先完成首次登录。");return;}clearPending();enterReader();});
         Button vpn=new Button(this);vpn.setText("校外 VPN / 连接设置");vpn.setAllCaps(false);vpn.setTextColor(ReaderUi.MUTED);add(root,vpn,4);vpn.setOnClickListener(v->{clearPending();pendingAccount=PortalAccess.account(this);waitingVpn=true;startVpn();});
@@ -111,7 +111,6 @@ public final class LoginActivity extends Activity {
     private void clearPending(){pendingPassword=null;pendingAccount=null;}
     @Override protected void onStop(){if(!waitingVpn)clearPending();super.onStop();}
     @Override protected void onDestroy(){closed=true;generation++;clearPending();worker.shutdownNow();super.onDestroy();}
-    private int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private TextView text(String value,int size){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(ReaderUi.INK);return t;}
-    private void add(LinearLayout root,View view,int margin){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(margin);root.addView(view,p);}
+    private void add(LinearLayout root,View view,int margin){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=ReaderUi.dp(this, margin);root.addView(view,p);}
 }

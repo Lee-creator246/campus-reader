@@ -148,7 +148,7 @@ final class ReaderListController {
         }
 
         LinearLayout searchRow = row();
-        searchRow.setPadding(dp(16), 0, dp(8), 0);
+        searchRow.setPadding(ReaderUi.dp(activity, 16), 0, ReaderUi.dp(activity, 8), 0);
         searchRow.setBackgroundColor(ReaderUi.SURFACE);
         searchInput = new EditText(activity);
         searchInput.setSingleLine(true);
@@ -158,12 +158,12 @@ final class ReaderListController {
         searchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         searchInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(256)});
         searchInput.setText(libraryFilter.search);
-        searchRow.addView(searchInput, new LinearLayout.LayoutParams(0, dp(48), 1));
+        searchRow.addView(searchInput, new LinearLayout.LayoutParams(0, ReaderUi.dp(activity, 48), 1));
         searchRow.addView(icon("close", "清空并收起搜索", v -> {
             searchInput.setText("");
             searchRow.setVisibility(View.GONE);
             activity.hideKeyboard();
-        }), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        }), new LinearLayout.LayoutParams(ReaderUi.dp(activity, 48), ReaderUi.dp(activity, 48)));
         searchRow.setVisibility(libraryFilter.search.isEmpty() ? View.GONE : View.VISIBLE);
         root.addView(searchRow);
         searchInput.addTextChangedListener(new TextWatcher() {
@@ -194,15 +194,15 @@ final class ReaderListController {
         list.setBackgroundColor(ReaderUi.SURFACE);
         list.setClipToPadding(false);
         list.setDivider(new ColorDrawable(ReaderUi.LINE));
-        list.setDividerHeight(dp(1));
+        list.setDividerHeight(ReaderUi.dp(activity, 1));
         list.setSelector(new ColorDrawable(0xffedf3fb));
         LinearLayout footer = column();
-        footer.setPadding(dp(16), dp(12), dp(16), dp(12));
+        footer.setPadding(ReaderUi.dp(activity, 16), ReaderUi.dp(activity, 12), ReaderUi.dp(activity, 16), ReaderUi.dp(activity, 12));
         heading = text("", 12, MUTED);
         heading.setGravity(Gravity.CENTER);
         footer.addView(heading);
-        more = button("加载更多", v -> loadMoreNotices());
-        footer.addView(more, new LinearLayout.LayoutParams(-1, dp(48)));
+        more = ReaderUi.button(activity, "加载更多", v -> loadMoreNotices());
+        footer.addView(more, new LinearLayout.LayoutParams(-1, ReaderUi.dp(activity, 48)));
         list.addFooterView(footer, null, false);
         adapter = new NoticeAdapter();
         list.setAdapter(adapter);
@@ -210,18 +210,18 @@ final class ReaderListController {
 
         LinearLayout empty = column();
         empty.setGravity(Gravity.CENTER);
-        empty.setPadding(dp(28), dp(24), dp(28), dp(24));
+        empty.setPadding(ReaderUi.dp(activity, 28), ReaderUi.dp(activity, 24), ReaderUi.dp(activity, 28), ReaderUi.dp(activity, 24));
         emptyTitle = text("", 20, INK);
         emptyTitle.setGravity(Gravity.CENTER);
         empty.addView(emptyTitle);
         emptyHint = text("", 14, MUTED);
         emptyHint.setGravity(Gravity.CENTER);
-        emptyHint.setPadding(0, dp(12), 0, dp(18));
+        emptyHint.setPadding(0, ReaderUi.dp(activity, 12), 0, ReaderUi.dp(activity, 18));
         empty.addView(emptyHint);
-        emptyAction = button("", null);
-        empty.addView(emptyAction, new LinearLayout.LayoutParams(-2, dp(48)));
-        emptyMore = button("加载更多", v -> loadMoreNotices());
-        empty.addView(emptyMore, new LinearLayout.LayoutParams(-2, dp(48)));
+        emptyAction = ReaderUi.button(activity, "", null);
+        empty.addView(emptyAction, new LinearLayout.LayoutParams(-2, ReaderUi.dp(activity, 48)));
+        emptyMore = ReaderUi.button(activity, "加载更多", v -> loadMoreNotices());
+        empty.addView(emptyMore, new LinearLayout.LayoutParams(-2, ReaderUi.dp(activity, 48)));
 
         FrameLayout content = new FrameLayout(activity);
         content.addView(list, new FrameLayout.LayoutParams(-1, -1));
@@ -397,7 +397,6 @@ final class ReaderListController {
                             && new ReaderPreferences(activity).isRefreshOnOpen()
                             && CampusPortalParser.SOURCE.equals(s)
                             && !activity.busy
-                            && !activity.clearingSession
                             && !activity.portalLoginInFlight
                             && !activity.attemptedAutoRefresh) {
                         activity.attemptedAutoRefresh = true;
@@ -604,11 +603,11 @@ final class ReaderListController {
         View options = activity.getLayoutInflater().inflate(R.layout.reader_art_options, null);
         PopupWindow popup = new PopupWindow(
                 options,
-                Math.min(dp(308), activity.getResources().getDisplayMetrics().widthPixels - dp(24)),
+                Math.min(ReaderUi.dp(activity, 308), activity.getResources().getDisplayMetrics().widthPixels - ReaderUi.dp(activity, 24)),
                 -2,
                 true);
         popup.setBackgroundDrawable(new ColorDrawable(ReaderUi.SURFACE));
-        popup.setElevation(dp(8));
+        popup.setElevation(ReaderUi.dp(activity, 8));
         popup.setOutsideTouchable(true);
         int currentFilter = activity.filter;
         int[] filters = {R.id.reader_all_txt, R.id.reader_unread_txt, R.id.reader_star_txt};
@@ -639,7 +638,7 @@ final class ReaderListController {
             popup.dismiss();
             showLocalReadingActions();
         });
-        popup.showAtLocation(activity.getWindow().getDecorView(), Gravity.TOP | Gravity.END, dp(8), dp(80));
+        popup.showAtLocation(activity.getWindow().getDecorView(), Gravity.TOP | Gravity.END, ReaderUi.dp(activity, 8), ReaderUi.dp(activity, 80));
     }
 
     private void showLocalReadingActions() {
@@ -718,7 +717,7 @@ final class ReaderListController {
         final String owner = activity.profile;
         final int token = activity.generation;
         LinearLayout page = column();
-        page.setPadding(dp(20), dp(16), dp(20), dp(20));
+        page.setPadding(ReaderUi.dp(activity, 20), ReaderUi.dp(activity, 16), ReaderUi.dp(activity, 20), ReaderUi.dp(activity, 20));
         final BooleanSupplier owns = () -> owner.equals(activity.profile)
                 && owner.equals(PortalAccess.currentProfile(activity))
                 && token == activity.generation;
@@ -730,41 +729,41 @@ final class ReaderListController {
                 ReaderActivity.date(cached.content.publishedAtMillis)
                         + (cached.read ? " · 已读" : " · 未读") + " · 预览不标为已读",
                 12, MUTED);
-        meta.setPadding(0, dp(8), 0, dp(8));
+        meta.setPadding(0, ReaderUi.dp(activity, 8), 0, ReaderUi.dp(activity, 8));
         page.addView(meta);
         page.addView(AiSummaryPresentation.view(activity, owner, cached.content.key));
-        page.addView(button("查看正文", v -> {
+        page.addView(ReaderUi.button(activity, "查看正文", v -> {
             closePreview();
             if (owns.getAsBoolean()) activity.detailView.open(cached.content.key);
         }));
 
         LinearLayout actions = row();
-        actions.addView(button(cached.later ? "取消稍后读" : "稍后读", v -> {
+        actions.addView(ReaderUi.button(activity, cached.later ? "取消稍后读" : "稍后读", v -> {
             closePreview();
             if (owns.getAsBoolean()) activity.setFlag(cached.content.key, false, !cached.later, null);
-        }), new LinearLayout.LayoutParams(0, dp(48), 1));
-        actions.addView(button(cached.read ? "标为未读" : "标为已读", v -> {
+        }), new LinearLayout.LayoutParams(0, ReaderUi.dp(activity, 48), 1));
+        actions.addView(ReaderUi.button(activity, cached.read ? "标为未读" : "标为已读", v -> {
             closePreview();
             if (owns.getAsBoolean()) activity.setFlag(cached.content.key, true, !cached.read, null);
-        }), new LinearLayout.LayoutParams(0, dp(48), 1));
-        actions.addView(button("标签", v -> {
+        }), new LinearLayout.LayoutParams(0, ReaderUi.dp(activity, 48), 1));
+        actions.addView(ReaderUi.button(activity, "标签", v -> {
             closePreview();
             if (owns.getAsBoolean()) activity.tagDialogs.editTags(cached.content.key);
-        }), new LinearLayout.LayoutParams(0, dp(48), 1));
+        }), new LinearLayout.LayoutParams(0, ReaderUi.dp(activity, 48), 1));
         page.addView(actions);
 
         LinearLayout feedback = row();
-        feedback.addView(button("多推荐此类", v -> {
+        feedback.addView(ReaderUi.button(activity, "多推荐此类", v -> {
             if (owns.getAsBoolean()) preferenceFeedback(cached, true);
             else closePreview();
-        }), new LinearLayout.LayoutParams(0, dp(48), 1));
-        feedback.addView(button("不感兴趣", v -> {
+        }), new LinearLayout.LayoutParams(0, ReaderUi.dp(activity, 48), 1));
+        feedback.addView(ReaderUi.button(activity, "不感兴趣", v -> {
             if (owns.getAsBoolean()) preferenceFeedback(cached, false);
             else closePreview();
-        }), new LinearLayout.LayoutParams(0, dp(48), 1));
+        }), new LinearLayout.LayoutParams(0, ReaderUi.dp(activity, 48), 1));
         page.addView(feedback);
 
-        page.addView(button("设置时间提醒", v -> {
+        page.addView(ReaderUi.button(activity, "设置时间提醒", v -> {
             closePreview();
             if (owns.getAsBoolean()) chooseReminder(cached);
         }));
@@ -781,7 +780,7 @@ final class ReaderListController {
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(ReaderUi.SURFACE));
             window.setGravity(Gravity.BOTTOM);
-            window.setLayout(-1, Math.min(dp(600), activity.getResources().getDisplayMetrics().heightPixels * 4 / 5));
+            window.setLayout(-1, Math.min(ReaderUi.dp(activity, 600), activity.getResources().getDisplayMetrics().heightPixels * 4 / 5));
         }
     }
 
@@ -838,7 +837,7 @@ final class ReaderListController {
                 activity.ui(token, () -> {
                     ReaderFilterState libraryFilter = activity.libraryFilter;
                     LinearLayout page = column();
-                    page.setPadding(dp(16), dp(4), dp(16), dp(4));
+                    page.setPadding(ReaderUi.dp(activity, 16), ReaderUi.dp(activity, 4), ReaderUi.dp(activity, 16), ReaderUi.dp(activity, 4));
                     ScrollView scroll = new ScrollView(activity);
                     scroll.addView(page);
                     EditText search = input(page, "关键词搜索（标题及仍缓存的正文）", libraryFilter.search);
@@ -1064,23 +1063,5 @@ final class ReaderListController {
         return v;
     }
 
-    private Button button(String value, View.OnClickListener click) {
-        Button b = new Button(activity);
-        b.setText(value);
-        b.setTextSize(14);
-        b.setTextColor(BLUE);
-        b.setAllCaps(false);
-        b.setMinWidth(dp(48));
-        b.setMinimumWidth(dp(48));
-        b.setMinHeight(dp(48));
-        b.setMinimumHeight(dp(48));
-        b.setPadding(dp(8), 0, dp(8), 0);
-        ReaderUi.selectable(b);
-        if (click != null) b.setOnClickListener(click);
-        return b;
-    }
 
-    private int dp(int value) {
-        return Math.round(value * activity.getResources().getDisplayMetrics().density);
-    }
 }

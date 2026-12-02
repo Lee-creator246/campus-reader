@@ -2,10 +2,9 @@ package org.campusreader.reader;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import org.campusreader.config.Hashes;
 import org.campusreader.notices.NoticeKey;
 import org.json.*;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.*;
 
 /** Small local decision journal. Never retains titles, bodies, URLs, accounts, or exception messages. */
@@ -31,8 +30,8 @@ public final class NotificationHistory {
         }
     }
     private NotificationHistory(){}
-    static boolean validProfile(String profile){return profile!=null&&(profile.equals("local")||profile.matches("campus:[a-f0-9]{64}"));}
-    static String digest(String value){try{byte[] bytes=MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));StringBuilder out=new StringBuilder();for(byte b:bytes)out.append(String.format(Locale.ROOT,"%02x",b&255));return out.toString();}catch(java.security.NoSuchAlgorithmException impossible){throw new AssertionError(impossible);}}
+    static boolean validProfile(String profile){return Profiles.isValid(profile);}
+    static String digest(String value){return Hashes.sha256Hex(value);}
     public static void record(Context context,String profile,Reason reason,NoticeKey key,KeywordRules rules,String word,String channel){
         if(!validProfile(profile))return;
         Entry entry=new Entry(System.currentTimeMillis(),reason,key==null?"":digest(key.source+'\0'+key.stableId),rules==null?"":digest(rules.fingerprint()),

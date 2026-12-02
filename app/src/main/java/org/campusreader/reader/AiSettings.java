@@ -34,7 +34,7 @@ public final class AiSettings {
         }
     }
     public AiSettings(Context context,String profile){
-        if(profile==null||!(profile.equals("local")||profile.matches("campus:[a-f0-9]{64}")))throw new IllegalArgumentException("Invalid profile");
+        Profiles.requireValid(profile);
         owner=SummaryInput.hash(profile);alias="campus-reader-ai-"+owner;
         prefs=context.getApplicationContext().getSharedPreferences("reader-ai-"+owner,Context.MODE_PRIVATE);
     }

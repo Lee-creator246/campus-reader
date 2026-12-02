@@ -1,9 +1,8 @@
 package org.campusreader.reader;
 
+import org.campusreader.config.Hashes;
 import org.campusreader.notices.*;
 import java.net.*;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -19,9 +18,7 @@ final class RssParser {
         Feed(String title,List<CampusNotice> items){this.title=title;this.items=items;}
     }
     static String source(String url){return "rss:"+digest(url);}
-    static String digest(String value) {
-        try {byte[] hash=MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));StringBuilder b=new StringBuilder();for(byte v:hash)b.append(String.format(Locale.ROOT,"%02x",v&255));return b.toString();}catch(Exception e){throw new IllegalStateException(e);}
-    }
+    static String digest(String value) { return Hashes.sha256Hex(value); }
     static Feed parse(String sourceUrl,String finalUrl,String xml) throws Exception {
         if(xml.toUpperCase(Locale.ROOT).contains("<!DOCTYPE")||xml.toUpperCase(Locale.ROOT).contains("<!ENTITY"))throw new IllegalArgumentException("Unsupported feed declarations");
         Document doc=Jsoup.parse(xml,finalUrl,Parser.xmlParser());

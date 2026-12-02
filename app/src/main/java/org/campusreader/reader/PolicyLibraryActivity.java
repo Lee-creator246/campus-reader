@@ -48,11 +48,11 @@ public final class PolicyLibraryActivity extends Activity {
         super.onCreate(state);ScreenPrivacy.protect(getWindow());
         profile=getIntent().getStringExtra(EXTRA_PROFILE);if(!AiProfile.owns(this,profile)){finish();return;}
         library=new PolicyLibrary(this,profile);
-        LinearLayout page=column();page.setPadding(dp(20),dp(16),dp(20),dp(24));page.setBackgroundColor(Color.WHITE);
+        LinearLayout page=column();page.setPadding(ReaderUi.dp(this, 20),ReaderUi.dp(this, 16),ReaderUi.dp(this, 20),ReaderUi.dp(this, 24));page.setBackgroundColor(Color.WHITE);
         ScrollView scroll=new ScrollView(this);scroll.addView(page);setContentView(scroll);
-        button(page,"‹ 返回阅读",this::finish);note(page,"政策资料库",24,ReaderUi.INK);
+        ReaderUi.actionButton(page,"‹ 返回阅读",this::finish);note(page,"政策资料库",24,ReaderUi.INK);
         note(page,"添加与你相关的政策，摘要时可检索相关条款并查看资料依据。资料由你提供，应用不验证其真实性、效力或适用范围。",14,ReaderUi.MUTED);
-        button(page,"导入政策文件（TXT / PDF）",()->{
+        ReaderUi.actionButton(page,"导入政策文件（TXT / PDF）",()->{
             Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/plain","application/pdf"});
             try{startActivityForResult(intent,PICK_DOCUMENT);}catch(ActivityNotFoundException unavailable){status.setText("本机没有可用文件选择器。");}
         });
@@ -60,7 +60,7 @@ public final class PolicyLibraryActivity extends Activity {
         note(page,"本版支持 UTF-8 TXT、文字版 PDF。只保存提取的文字与文件名，不保留原文件；图片、扫描件、嵌入附件不解析，表格阅读顺序可能改变。请保留原文件用于核对。",12,ReaderUi.MUTED);
         status=note(page,"正在读取本机资料…",14,ReaderUi.BLUE);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         list=column();page.addView(list);
-        button(page,"清空当前账号的政策资料",()->show(new AlertDialog.Builder(this).setTitle("清空政策资料？").setMessage("删除本机提取文字和当前账号的全部 AI 摘要缓存，停止尚未完成的摘要；通知、阅读状态和标签保留。已经发送给服务方的内容不会撤回。")
+        ReaderUi.actionButton(page,"清空当前账号的政策资料",()->show(new AlertDialog.Builder(this).setTitle("清空政策资料？").setMessage("删除本机提取文字和当前账号的全部 AI 摘要缓存，停止尚未完成的摘要；通知、阅读状态和标签保留。已经发送给服务方的内容不会撤回。")
             .setPositiveButton("清空",(dialog,which)->mutate(()->library.clear(),"资料已清空；相关摘要已失效。" )).setNegativeButton("取消",null).create()));
     }
     @Override protected void onResume(){super.onResume();if(library==null)return;if(!AiProfile.owns(this,profile)){finish();return;}main.removeCallbacks(monitor);main.post(monitor);if(!importing)reload("");}
@@ -79,8 +79,8 @@ public final class PolicyLibraryActivity extends Activity {
         list.removeAllViews();if(snapshot.documents.isEmpty()){note(list,"尚未添加资料。可先导入与你关注的通知相关的政策文件。",14,ReaderUi.MUTED);return;}
         for(PolicyLibrary.Document document:snapshot.documents){
             note(list,document.title,18,ReaderUi.INK);note(list,description(document),13,ReaderUi.MUTED);
-            button(list,"查看文字与页码",()->showText(document));button(list,"编辑资料信息",()->edit(document,null,document.sourceLabel));
-            button(list,"删除这份资料",()->show(new AlertDialog.Builder(this).setTitle("删除资料？").setMessage("删除“"+document.title+"”的本机文字，并清理当前账号的 AI 摘要缓存。")
+            ReaderUi.actionButton(list,"查看文字与页码",()->showText(document));ReaderUi.actionButton(list,"编辑资料信息",()->edit(document,null,document.sourceLabel));
+            ReaderUi.actionButton(list,"删除这份资料",()->show(new AlertDialog.Builder(this).setTitle("删除资料？").setMessage("删除“"+document.title+"”的本机文字，并清理当前账号的 AI 摘要缓存。")
                 .setPositiveButton("删除",(d,w)->mutate(()->library.delete(document.id),"资料已删除；相关摘要已失效。")).setNegativeButton("取消",null).create()));
         }
     }
@@ -103,13 +103,13 @@ public final class PolicyLibraryActivity extends Activity {
     }
     private void edit(PolicyLibrary.Document existing,PolicyImport.Result imported,String filename){
         if(!AiProfile.owns(this,profile))return;
-        LinearLayout form=column();form.setPadding(dp(18),dp(8),dp(18),dp(8));
+        LinearLayout form=column();form.setPadding(ReaderUi.dp(this, 18),ReaderUi.dp(this, 8),ReaderUi.dp(this, 18),ReaderUi.dp(this, 8));
         note(form,"字段由你填写，仅作检索和核对参考；留空代表未知。资料有新版本时请删除旧版后重新导入，或分别标明有效状态。",13,ReaderUi.MUTED);
         EditText title=field(form,"资料标题",existing==null?filename.replaceFirst("(?i)\\.(pdf|txt)$",""):existing.title,200);
         EditText issuer=field(form,"发布单位",existing==null?"":existing.issuer,200),version=field(form,"版本 / 文号",existing==null?"":existing.version,100);
         EditText from=field(form,"生效日期（YYYY-MM-DD，未知留空）",existing==null?"":existing.validFrom,10),until=field(form,"失效日期（YYYY-MM-DD，未知留空）",existing==null?"":existing.validUntil,10);
         EditText scope=field(form,"适用对象 / 校区 / 范围",existing==null?"":existing.scope,500),source=field(form,"来源说明 / 原文件名",existing==null?filename:existing.sourceLabel,500);
-        note(form,"效力状态（需自行核对）",14,ReaderUi.INK);Spinner state=new Spinner(this);state.setMinimumHeight(dp(48));ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,PolicyLibrary.STATUSES);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);state.setAdapter(adapter);if(existing!=null)state.setSelection(Arrays.asList(PolicyLibrary.STATUSES).indexOf(existing.status));form.addView(state);
+        note(form,"效力状态（需自行核对）",14,ReaderUi.INK);Spinner state=new Spinner(this);state.setMinimumHeight(ReaderUi.dp(this, 48));ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,PolicyLibrary.STATUSES);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);state.setAdapter(adapter);if(existing!=null)state.setSelection(Arrays.asList(PolicyLibrary.STATUSES).indexOf(existing.status));form.addView(state);
         TextView error=note(form,"",13,0xffb3261e);
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(existing==null?"核对并添加政策":"编辑政策信息").setView(scroll).setPositiveButton("保存",null).setNegativeButton("取消",null).create();
@@ -128,7 +128,7 @@ public final class PolicyLibraryActivity extends Activity {
         });
     }
     private void showText(PolicyLibrary.Document document){
-        LinearLayout page=column();page.setPadding(dp(18),dp(8),dp(18),dp(8));note(page,description(document),13,ReaderUi.MUTED);
+        LinearLayout page=column();page.setPadding(ReaderUi.dp(this, 18),ReaderUi.dp(this, 8),ReaderUi.dp(this, 18),ReaderUi.dp(this, 8));note(page,description(document),13,ReaderUi.MUTED);
         note(page,"这是提取文字，非原文件排版。图片及表格可能未完整解析；请同时核对自己保存的原文件。",13,0xffb3261e);
         for(int i=0;i<document.pages.size();i++){note(page,"第 "+(i+1)+" 页",16,ReaderUi.BLUE);TextView text=note(page,document.pages.get(i).trim().isEmpty()?"本页未提取到文字，不代表本页没有内容。":document.pages.get(i),15,ReaderUi.INK);text.setTextIsSelectable(true);}
         ScrollView scroll=new ScrollView(this);scroll.addView(page);show(new AlertDialog.Builder(this).setTitle(document.title).setView(scroll).setPositiveButton("关闭",null).create());
@@ -138,8 +138,6 @@ public final class PolicyLibraryActivity extends Activity {
     private void dismissDialog(){AlertDialog previous=openDialog;openDialog=null;if(previous!=null)previous.dismiss();}
     private void secure(AlertDialog dialog){if(dialog.getWindow()!=null){ScreenPrivacy.protect(dialog.getWindow());dialog.getWindow().setLayout(-1,(int)(getResources().getDisplayMetrics().heightPixels*.85));}}
     private LinearLayout column(){LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);return layout;}
-    private EditText field(LinearLayout page,String label,String value,int max){note(page,label,13,ReaderUi.INK);EditText text=new EditText(this);text.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);text.setTextSize(14);text.setMinHeight(dp(48));text.setSingleLine(true);text.setSaveEnabled(false);if(android.os.Build.VERSION.SDK_INT>=26)text.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);text.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(max)});text.setText(value);page.addView(text);return text;}
-    private TextView note(LinearLayout page,String value,int size,int color){TextView view=ReaderUi.text(this,value,size,color);view.setPadding(0,dp(8),0,dp(8));view.setLineSpacing(dp(3),1);page.addView(view);return view;}
-    private void button(LinearLayout page,String label,Runnable action){Button view=new Button(this);view.setText(label);view.setAllCaps(false);view.setMinHeight(dp(48));view.setOnClickListener(v->action.run());page.addView(view,new LinearLayout.LayoutParams(-1,-2));}
-    private int dp(int value){return ReaderUi.dp(this,value);}
+    private EditText field(LinearLayout page,String label,String value,int max){note(page,label,13,ReaderUi.INK);EditText text=new EditText(this);text.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);text.setTextSize(14);text.setMinHeight(ReaderUi.dp(this, 48));text.setSingleLine(true);text.setSaveEnabled(false);if(android.os.Build.VERSION.SDK_INT>=26)text.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);text.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(max)});text.setText(value);page.addView(text);return text;}
+    private TextView note(LinearLayout page,String value,int size,int color){TextView view=ReaderUi.text(this,value,size,color);view.setPadding(0,ReaderUi.dp(this, 8),0,ReaderUi.dp(this, 8));view.setLineSpacing(ReaderUi.dp(this, 3),1);page.addView(view);return view;}
 }

@@ -35,7 +35,7 @@ public final class ReaderSettingsActivity extends Activity {
         done=findViewById(R.id.reader_text_action_bar_done);
         left=findViewById(R.id.reader_text_action_bar_left);
         pageTitle.setTextColor(ReaderUi.INK);done.setTextColor(ReaderUi.BLUE);left.setTextColor(ReaderUi.BLUE);
-        ReaderUi.selectable(done);ReaderUi.selectable(left);pageTitle.setTextSize(22);done.setMinWidth(dp(48));left.setMinWidth(dp(48));left.setText("返回");left.setOnClickListener(v->showCategories());
+        ReaderUi.selectable(done);ReaderUi.selectable(left);pageTitle.setTextSize(22);done.setMinWidth(ReaderUi.dp(this, 48));left.setMinWidth(ReaderUi.dp(this, 48));left.setText("返回");left.setOnClickListener(v->showCategories());
         done.setOnClickListener(v->{if(selectedCategory<0)finish();else if(policyLoaded&&!saving)save();});
 
         LinearLayout appearance=category();
@@ -57,7 +57,7 @@ public final class ReaderSettingsActivity extends Activity {
         section(notificationsPage,"门户账号");LinearLayout credentials=group(notificationsPage);
         action(credentials,"删除本机门户密码","离线也可删除；保留通知与阅读状态",()->new AlertDialog.Builder(this).setTitle("删除已保存的门户密码？")
                 .setMessage("将停止使用当前账号的已保存密码自动登录，已有网页登录会话仍可使用。")
-                .setPositiveButton("删除密码",(d,w)->{try{if(profile!=null&&profile.matches("campus:[a-f0-9]{64}")){new PortalCredentialStore(this,profile).clear();PortalSessionCoordinator.pause(this,profile);}Toast.makeText(this,"已清除本机门户密码",Toast.LENGTH_SHORT).show();}catch(Exception failure){Toast.makeText(this,"凭据清理未完成，请重试",Toast.LENGTH_LONG).show();}}).setNegativeButton("取消",null).show(),true);
+                .setPositiveButton("删除密码",(d,w)->{try{if(Profiles.isCampus(profile)){new PortalCredentialStore(this,profile).clear();PortalSessionCoordinator.pause(this,profile);}Toast.makeText(this,"已清除本机门户密码",Toast.LENGTH_SHORT).show();}catch(Exception failure){Toast.makeText(this,"凭据清理未完成，请重试",Toast.LENGTH_LONG).show();}}).setNegativeButton("取消",null).show(),true);
         section(notificationsPage,"系统权限");LinearLayout access=group(notificationsPage);
         action(access,"刷新与提醒记录","查看为什么提醒或没有提醒",()->startActivity(new android.content.Intent(this,NotificationHistoryActivity.class).putExtra(NotificationHistoryActivity.EXTRA_PROFILE,profile)),false);
         action(access,"通知权限与通知渠道","管理系统允许的提醒方式",()->SettingsSupport.openNotifications(this),false);
@@ -74,7 +74,7 @@ public final class ReaderSettingsActivity extends Activity {
         pictures=select(cache,"图片缓存上限",new String[]{"不缓存图片","16 MiB","40 MiB","80 MiB"},index(imageLimits,prefs.getImageCacheLimitBytes()));
         note(offline,"清理正文仍保留标题、原文地址、阅读状态和标签。稍后读及带标签的正文优先保留，但仍受容量上限约束。已保存到相册或导出的文件不受影响。");
         section(offline,"存储与运行状态");LinearLayout storage=group(offline);
-        usage=ReaderUi.text(this,"正在读取缓存用量…",13,ReaderUi.MUTED);usage.setLineSpacing(dp(5),1);usage.setPadding(dp(16),dp(16),dp(16),dp(16));storage.addView(usage);
+        usage=ReaderUi.text(this,"正在读取缓存用量…",13,ReaderUi.MUTED);usage.setLineSpacing(ReaderUi.dp(this, 5),1);usage.setPadding(ReaderUi.dp(this, 16),ReaderUi.dp(this, 16),ReaderUi.dp(this, 16),ReaderUi.dp(this, 16));storage.addView(usage);
         action(storage,"清理已读正文与图片","保留稍后读、带标签正文和全部阅读状态",()->clean(false),false);
         action(storage,"清理全部正文缓存","保留标题、阅读状态和标签",()->new AlertDialog.Builder(this).setTitle("清理全部正文缓存？")
                 .setMessage("再次阅读需要联网获取正文。稍后读和带标签内容的正文也会清理，但阅读状态与标签保留；已保存到相册或导出的文件不受影响。")
@@ -135,22 +135,21 @@ public final class ReaderSettingsActivity extends Activity {
     private String version(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(android.content.pm.PackageManager.NameNotFoundException impossible){return "";}}
     private static String resultText(String code){switch(code){case "SUCCESS":return "成功";case "PARTIAL":return "部分成功";case "TUNNEL_REQUIRED":return "等待校园连接";case "PORTAL_LOGIN_REQUIRED":return "等待门户登录";case "BUSY":return "已有刷新进行中";case "CANCELLED":return "已停止";default:return "未完成，请检查网络或登录";}}
     private static String mb(long bytes){return String.format(java.util.Locale.ROOT,"%.1f",bytes/1048576.0);}
-    private int dp(int n){return ReaderUi.dp(this,n);}
     private LinearLayout column(){LinearLayout p=new LinearLayout(this);p.setOrientation(LinearLayout.VERTICAL);return p;}
-    private void line(LinearLayout parent){View line=new View(this);line.setBackgroundColor(ReaderUi.LINE);parent.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));}
-    private void section(LinearLayout page,String title){TextView label=ReaderUi.text(this,title,15,ReaderUi.MUTED);label.setBackgroundColor(ReaderUi.BG);label.setPadding(dp(20),dp(20),dp(20),dp(12));page.addView(label);}
+    private void line(LinearLayout parent){View line=new View(this);line.setBackgroundColor(ReaderUi.LINE);parent.addView(line,new LinearLayout.LayoutParams(-1,ReaderUi.dp(this, 1)));}
+    private void section(LinearLayout page,String title){TextView label=ReaderUi.text(this,title,15,ReaderUi.MUTED);label.setBackgroundColor(ReaderUi.BG);label.setPadding(ReaderUi.dp(this, 20),ReaderUi.dp(this, 20),ReaderUi.dp(this, 20),ReaderUi.dp(this, 12));page.addView(label);}
     private LinearLayout group(LinearLayout page){LinearLayout p=column();p.setBackgroundColor(ReaderUi.SURFACE);page.addView(p,new LinearLayout.LayoutParams(-1,-2));return p;}
-    private void note(LinearLayout page,String value){TextView t=ReaderUi.text(this,value,14,ReaderUi.MUTED);t.setLineSpacing(dp(4),1);t.setPadding(dp(16),dp(12),dp(16),dp(16));page.addView(t);}
-    private LinearLayout cell(LinearLayout parent){if(parent.getChildCount()>0)line(parent);LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(20),dp(14),dp(20),dp(14));row.setMinimumHeight(dp(70));parent.addView(row,new LinearLayout.LayoutParams(-1,-2));return row;}
-    private void caption(LinearLayout row,String title,String subtitle,int color){LinearLayout text=column();text.addView(ReaderUi.text(this,title,16,color));if(!subtitle.isEmpty()){TextView hint=ReaderUi.text(this,subtitle,14,ReaderUi.MUTED);hint.setPadding(0,dp(5),0,0);text.addView(hint);}row.addView(text,new LinearLayout.LayoutParams(0,-2,1));}
-    private Switch toggle(LinearLayout parent,String title,String subtitle,boolean checked){LinearLayout row=cell(parent);caption(row,title,subtitle,ReaderUi.INK);Switch s=new Switch(this);s.setChecked(checked);s.setContentDescription(title);s.setMinimumHeight(dp(48));s.setPadding(dp(12),0,0,0);row.addView(s);selectable(row);row.setOnClickListener(v->s.toggle());return s;}
+    private void note(LinearLayout page,String value){TextView t=ReaderUi.text(this,value,14,ReaderUi.MUTED);t.setLineSpacing(ReaderUi.dp(this, 4),1);t.setPadding(ReaderUi.dp(this, 16),ReaderUi.dp(this, 12),ReaderUi.dp(this, 16),ReaderUi.dp(this, 16));page.addView(t);}
+    private LinearLayout cell(LinearLayout parent){if(parent.getChildCount()>0)line(parent);LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(ReaderUi.dp(this, 20),ReaderUi.dp(this, 14),ReaderUi.dp(this, 20),ReaderUi.dp(this, 14));row.setMinimumHeight(ReaderUi.dp(this, 70));parent.addView(row,new LinearLayout.LayoutParams(-1,-2));return row;}
+    private void caption(LinearLayout row,String title,String subtitle,int color){LinearLayout text=column();text.addView(ReaderUi.text(this,title,16,color));if(!subtitle.isEmpty()){TextView hint=ReaderUi.text(this,subtitle,14,ReaderUi.MUTED);hint.setPadding(0,ReaderUi.dp(this, 5),0,0);text.addView(hint);}row.addView(text,new LinearLayout.LayoutParams(0,-2,1));}
+    private Switch toggle(LinearLayout parent,String title,String subtitle,boolean checked){LinearLayout row=cell(parent);caption(row,title,subtitle,ReaderUi.INK);Switch s=new Switch(this);s.setChecked(checked);s.setContentDescription(title);s.setMinimumHeight(ReaderUi.dp(this, 48));s.setPadding(ReaderUi.dp(this, 12),0,0,0);row.addView(s);selectable(row);row.setOnClickListener(v->s.toggle());return s;}
     private Spinner select(LinearLayout parent,String title,String[] choices,int selected){
         LinearLayout row=cell(parent);row.setOrientation(LinearLayout.VERTICAL);row.setGravity(Gravity.START);
         TextView label=ReaderUi.text(this,title,16,ReaderUi.INK);row.addView(label);
-        Spinner s=new Spinner(this);s.setId(View.generateViewId());label.setLabelFor(s.getId());s.setContentDescription(title);s.setMinimumHeight(dp(48));
-        ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,choices);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(adapter);s.setSelection(selected);row.addView(s,new LinearLayout.LayoutParams(-1,dp(48)));return s;
+        Spinner s=new Spinner(this);s.setId(View.generateViewId());label.setLabelFor(s.getId());s.setContentDescription(title);s.setMinimumHeight(ReaderUi.dp(this, 48));
+        ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,choices);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);s.setAdapter(adapter);s.setSelection(selected);row.addView(s,new LinearLayout.LayoutParams(-1,ReaderUi.dp(this, 48)));return s;
     }
-    private void action(LinearLayout parent,String title,String subtitle,Runnable action,boolean destructive){LinearLayout row=cell(parent);caption(row,title,subtitle,destructive?ReaderUi.DANGER:ReaderUi.INK);ImageView arrow=new ImageView(this);arrow.setImageDrawable(ReaderUi.icon(this,"back",ReaderUi.MUTED));arrow.setRotation(180);LinearLayout.LayoutParams arrowLayout=new LinearLayout.LayoutParams(dp(24),dp(24));arrowLayout.leftMargin=dp(16);row.addView(arrow,arrowLayout);row.setClickable(true);selectable(row);row.setOnClickListener(v->action.run());}
+    private void action(LinearLayout parent,String title,String subtitle,Runnable action,boolean destructive){LinearLayout row=cell(parent);caption(row,title,subtitle,destructive?ReaderUi.DANGER:ReaderUi.INK);ImageView arrow=new ImageView(this);arrow.setImageDrawable(ReaderUi.icon(this,"back",ReaderUi.MUTED));arrow.setRotation(180);LinearLayout.LayoutParams arrowLayout=new LinearLayout.LayoutParams(ReaderUi.dp(this, 24),ReaderUi.dp(this, 24));arrowLayout.leftMargin=ReaderUi.dp(this, 16);row.addView(arrow,arrowLayout);row.setClickable(true);selectable(row);row.setOnClickListener(v->action.run());}
     private static int index(int[] a,int value){for(int i=0;i<a.length;i++)if(a[i]==value)return i;return Math.min(1,a.length-1);}
     private static int index(long[] a,long value){for(int i=0;i<a.length;i++)if(a[i]==value)return i;return Math.min(1,a.length-1);}
     @Override protected void onResume(){super.onResume();if(usage!=null&&!worker.isShutdown())worker.execute(this::updateUsage);}

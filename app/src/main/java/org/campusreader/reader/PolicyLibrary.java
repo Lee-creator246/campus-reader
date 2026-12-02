@@ -57,7 +57,7 @@ public final class PolicyLibrary {
         Snapshot(long revision,List<Document> documents){this.revision=revision;this.documents=Collections.unmodifiableList(new ArrayList<>(documents));}
     }
     public PolicyLibrary(Context context,String profile){
-        if(profile==null||!(profile.equals("local")||profile.matches("campus:[a-f0-9]{64}")))throw new IllegalArgumentException("Invalid profile");
+        Profiles.requireValid(profile);
         this.context=context.getApplicationContext();this.profile=profile;
         file=new AtomicFile(new File(this.context.getNoBackupFilesDir(),"policies-"+SummaryInput.hash(profile)+".json"));
     }

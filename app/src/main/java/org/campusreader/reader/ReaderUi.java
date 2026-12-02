@@ -38,6 +38,20 @@ public final class ReaderUi {
         selectable(b);
         b.setOnClickListener(listener);return b;
     }
+    public static Button button(Context c,String value,View.OnClickListener listener){
+        Button b=new Button(c);b.setText(value);b.setTextSize(14);b.setTextColor(BLUE);b.setAllCaps(false);
+        b.setMinWidth(dp(c,48));b.setMinimumWidth(dp(c,48));b.setMinHeight(dp(c,48));b.setMinimumHeight(dp(c,48));
+        b.setPadding(dp(c,8),0,dp(c,8),0);selectable(b);
+        if(listener!=null)b.setOnClickListener(listener);return b;
+    }
+    public static Button actionButton(Context c,String value,Runnable action){
+        Button b=new Button(c);b.setText(value);b.setAllCaps(false);b.setMinHeight(dp(c,48));
+        if(action!=null)b.setOnClickListener(v->action.run());return b;
+    }
+    public static Button actionButton(LinearLayout page,String value,Runnable action){
+        Button b=actionButton(page.getContext(),value,action);
+        page.addView(b,new LinearLayout.LayoutParams(-1,-2));return b;
+    }
     private static final class Glyph extends Drawable {
         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int size,color;private final String name;private int alpha=255;private boolean enabled=true;

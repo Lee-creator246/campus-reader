@@ -10,7 +10,7 @@ public final class PortalSessionCoordinator {
     private static android.content.SharedPreferences prefs(Context c){return c.getApplicationContext().getSharedPreferences("portal-recovery",Context.MODE_PRIVATE);}
     private static String key(String profile){return SummaryInput.hash(profile);}
     public static synchronized boolean shouldAttempt(Context c,String profile){
-        if(profile==null||!profile.matches("campus:[a-f0-9]{64}")||!active.isEmpty()||!new ReaderPreferences(c).isPortalAutoRestoreEnabled())return false;
+        if(!Profiles.isCampus(profile)||!active.isEmpty()||!new ReaderPreferences(c).isPortalAutoRestoreEnabled())return false;
         long next=prefs(c).getLong("next:"+key(profile),0),now=System.currentTimeMillis();
         return !prefs(c).getBoolean("paused:"+key(profile),false)&&(now>=next||next-now>24*60*60*1000L);
     }

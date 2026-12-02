@@ -8,7 +8,7 @@ import org.campusreader.config.CampusSite;
 /** Private, device-local configuration. No passwords, export, logging, or SDK calls in load(). */
 public final class CampusConfiguration {
     private static final String STORE = "campus-configuration";
-    private static volatile boolean loaded, consent, changing, restartRequired;
+    private static volatile boolean loaded, consent;
     private CampusConfiguration() {}
 
     public static synchronized void load(Context context) {
@@ -29,12 +29,10 @@ public final class CampusConfiguration {
         if (!CampusSite.isConfigured()) CampusSite.install(org.campusreader.config.BuptPreset.profile());
     }
 
-    public static boolean isConfigured() { return CampusSite.isConfigured() && !changing && !restartRequired; }
+    public static boolean isConfigured() { return CampusSite.isConfigured(); }
     public static boolean hasConsent() { return consent; }
-    public static boolean requiresRestart() { return restartRequired; }
     public static void requireConnectionAllowed() {
-        if (!isConfigured() || !consent) throw new IllegalStateException(restartRequired
-                ? "校园配置已保存，请关闭应用后重新打开" : "请先同意 VPN 连接服务说明");
+        if (!isConfigured() || !consent) throw new IllegalStateException("请先同意 VPN 连接服务说明");
     }
 
     public static void acceptConnectionConsent(Context context) {

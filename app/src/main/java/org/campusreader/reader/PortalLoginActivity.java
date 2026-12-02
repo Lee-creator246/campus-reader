@@ -50,7 +50,7 @@ public class PortalLoginActivity extends Activity {
         super.onCreate(state);ScreenPrivacy.protect(getWindow());
         automatic=getIntent().getBooleanExtra(EXTRA_AUTOMATIC,false);manage=getIntent().getBooleanExtra(EXTRA_MANAGE,false);
         profile=getIntent().getStringExtra(EXTRA_PROFILE);site=CampusSite.scopeId();account=PortalAccess.account(this);
-        if(profile==null||!profile.matches("campus:[a-f0-9]{64}")||!profile.equals(MediaSafety.readerProfile(account))||!PortalAccess.isReady(this)){finish();return;}
+        if(!Profiles.isCampus(profile)||!profile.equals(MediaSafety.readerProfile(account))||!PortalAccess.isReady(this)){finish();return;}
         prefs=new ReaderPreferences(this);generation=prefs.getPortalGeneration();vault=new PortalCredentialStore(this,profile);
         if(!PortalSessionCoordinator.acquire(this,profile,automatic)){finish();return;}owned=true;
         lease=SyncGate.tryAcquire(profile);if(lease==null){finish();return;}
@@ -59,20 +59,20 @@ public class PortalLoginActivity extends Activity {
     }
     private void build(){
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Color.WHITE);setContentView(root);
-        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(12),dp(8),dp(12),0);root.addView(bar);
-        Button back=new Button(this);back.setText("返回");back.setOnClickListener(v->finish());bar.addView(back,new LinearLayout.LayoutParams(dp(72),dp(48)));
-        TextView title=text(manage?"门户账号":automatic?"恢复门户连接":"登录信息门户",22);bar.addView(title,new LinearLayout.LayoutParams(0,dp(48),1));
-        status=text("先检查已有登录状态，缓存仍可阅读。",14);status.setPadding(dp(20),dp(8),dp(20),dp(12));root.addView(status);
-        nativeForm=new LinearLayout(this);nativeForm.setOrientation(LinearLayout.VERTICAL);nativeForm.setPadding(dp(20),0,dp(20),dp(12));nativeForm.setVisibility(View.GONE);
+        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(ReaderUi.dp(this, 12),ReaderUi.dp(this, 8),ReaderUi.dp(this, 12),0);root.addView(bar);
+        Button back=new Button(this);back.setText("返回");back.setOnClickListener(v->finish());bar.addView(back,new LinearLayout.LayoutParams(ReaderUi.dp(this, 72),ReaderUi.dp(this, 48)));
+        TextView title=text(manage?"门户账号":automatic?"恢复门户连接":"登录信息门户",22);bar.addView(title,new LinearLayout.LayoutParams(0,ReaderUi.dp(this, 48),1));
+        status=text("先检查已有登录状态，缓存仍可阅读。",14);status.setPadding(ReaderUi.dp(this, 20),ReaderUi.dp(this, 8),ReaderUi.dp(this, 20),ReaderUi.dp(this, 12));root.addView(status);
+        nativeForm=new LinearLayout(this);nativeForm.setOrientation(LinearLayout.VERTICAL);nativeForm.setPadding(ReaderUi.dp(this, 20),0,ReaderUi.dp(this, 20),ReaderUi.dp(this, 12));nativeForm.setVisibility(View.GONE);
         formScroll=new ScrollView(this);formScroll.setFillViewport(false);formScroll.setVisibility(View.GONE);formScroll.addView(nativeForm);root.addView(formScroll,new LinearLayout.LayoutParams(-1,0,1));
         target=text("",13);nativeForm.addView(target);
         username=field("学工号",InputType.TYPE_CLASS_TEXT);username.setText(account);password=field("门户密码",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
         remember=new CheckBox(this);remember.setText("记住密码，仅加密保存在这台手机");remember.setTextSize(14);remember.setChecked(true);nativeForm.addView(remember);
-        submit=new Button(this);submit.setText("保存并登录");nativeForm.addView(submit,new LinearLayout.LayoutParams(-1,dp(48)));submit.setOnClickListener(v->submit(false));
+        submit=new Button(this);submit.setText("保存并登录");nativeForm.addView(submit,new LinearLayout.LayoutParams(-1,ReaderUi.dp(this, 48)));submit.setOnClickListener(v->submit(false));
         remember.setOnCheckedChangeListener((b,checked)->submit.setText(checked?"保存并登录":"仅本次登录"));
-        LinearLayout actions=new LinearLayout(this);actions.setPadding(dp(12),0,dp(12),0);root.addView(actions);
-        Button forget=new Button(this);forget.setText("删除已保存密码");actions.addView(forget,new LinearLayout.LayoutParams(0,dp(48),1));forget.setOnClickListener(v->{cancelPending();password.setText("");try{vault.clear();PortalSessionCoordinator.pause(this,profile);setStatus("已删除本机保存的密码。现有网页登录仍可使用。");}catch(Exception error){setStatus("密码文件已清理；系统密钥清理未完成，请重试。");}});
-        Button done=new Button(this);done.setText("检查并返回通知");actions.addView(done,new LinearLayout.LayoutParams(0,dp(48),1));done.setOnClickListener(v->verify(true));
+        LinearLayout actions=new LinearLayout(this);actions.setPadding(ReaderUi.dp(this, 12),0,ReaderUi.dp(this, 12),0);root.addView(actions);
+        Button forget=new Button(this);forget.setText("删除已保存密码");actions.addView(forget,new LinearLayout.LayoutParams(0,ReaderUi.dp(this, 48),1));forget.setOnClickListener(v->{cancelPending();password.setText("");try{vault.clear();PortalSessionCoordinator.pause(this,profile);setStatus("已删除本机保存的密码。现有网页登录仍可使用。");}catch(Exception error){setStatus("密码文件已清理；系统密钥清理未完成，请重试。");}});
+        Button done=new Button(this);done.setText("检查并返回通知");actions.addView(done,new LinearLayout.LayoutParams(0,ReaderUi.dp(this, 48),1));done.setOnClickListener(v->verify(true));
         web=new WebView(this);WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setUserAgentString(ReaderHttp.USER_AGENT);s.setSaveFormData(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);web.setSaveEnabled(false);
         if(Build.VERSION.SDK_INT>=26)web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
@@ -81,7 +81,7 @@ public class PortalLoginActivity extends Activity {
         username.setOnFocusChangeListener((v,focus)->{if(focus)cancelPending();});
         password.setOnFocusChangeListener((v,focus)->{if(focus)cancelPending();});
         root.getViewTreeObserver().addOnGlobalLayoutListener(()->{
-            if(closed)return;int available=root.getHeight();int maximum=Math.max(dp(112),available/2);
+            if(closed)return;int available=root.getHeight();int maximum=Math.max(ReaderUi.dp(this, 112),available/2);
             if(nativeForm.getVisibility()==View.VISIBLE&&formScroll.getLayoutParams().height!=maximum){formScroll.getLayoutParams().height=maximum;formScroll.requestLayout();}
             else if(nativeForm.getVisibility()!=View.VISIBLE&&formScroll.getLayoutParams().height!=0){formScroll.getLayoutParams().height=0;formScroll.requestLayout();}
         });
@@ -171,9 +171,8 @@ public class PortalLoginActivity extends Activity {
     @Override protected void onPause(){cancelled.set(true);resumed=false;automatic=false;cancelPending();if(web!=null)web.stopLoading();handler.removeCallbacks(backgroundTimeout);if(!closed&&!isFinishing())handler.postDelayed(backgroundTimeout,BACKGROUND_TIMEOUT_MS);super.onPause();}
     @Override protected void onDestroy(){cancelled.set(true);closed=true;pending=null;launchCredentials=null;handler.removeCallbacksAndMessages(null);worker.shutdownNow();if(password!=null)password.setText("");if(web!=null){web.stopLoading();web.destroy();web=null;}releaseResources();super.onDestroy();}
     private void releaseResources(){if(lease!=null){lease.close();lease=null;}if(owned){owned=false;PortalSessionCoordinator.finished(profile);}}
-    private int dp(int value){return (int)(getResources().getDisplayMetrics().density*value+.5f);}
     private TextView text(String value,int size){TextView v=new TextView(this);v.setText(value);v.setTextSize(size);v.setTextColor(ReaderUi.INK);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
-    private EditText field(String hint,int type){EditText v=new EditText(this);v.setHint(hint);v.setTextSize(16);v.setSingleLine(true);v.setInputType(type);v.setSaveEnabled(false);if(Build.VERSION.SDK_INT>=26)v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);nativeForm.addView(v,new LinearLayout.LayoutParams(-1,dp(52)));return v;}
+    private EditText field(String hint,int type){EditText v=new EditText(this);v.setHint(hint);v.setTextSize(16);v.setSingleLine(true);v.setInputType(type);v.setSaveEnabled(false);if(Build.VERSION.SDK_INT>=26)v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);nativeForm.addView(v,new LinearLayout.LayoutParams(-1,ReaderUi.dp(this, 52)));return v;}
     private void setStatus(String value){if(status!=null)status.setText(value);}
     private void cancelPending(){pending=null;launchCredentials=null;launchRemember=false;attempt++;}
 }

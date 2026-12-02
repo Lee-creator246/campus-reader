@@ -23,25 +23,25 @@ public final class InterestsActivity extends Activity {
         super.onCreate(state);profile=getIntent().getStringExtra(EXTRA_PROFILE);if(!NotificationHistory.validProfile(profile)||!current()){finish();return;}
         ScreenPrivacy.protect(getWindow());getWindow().setStatusBarColor(ReaderUi.SURFACE);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         LinearLayout root=column();root.setBackgroundColor(ReaderUi.SURFACE);setContentView(root);
-        LinearLayout bar=new LinearLayout(this);bar.setPadding(dp(12),dp(8),dp(12),dp(8));bar.setGravity(Gravity.CENTER_VERTICAL);root.addView(bar);
-        Button back=button("返回",()->finish());bar.addView(back);TextView title=ReaderUi.text(this,"关注偏好",23,ReaderUi.INK);bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));LinearLayout content=column();content.setPadding(dp(20),dp(8),dp(20),dp(24));scroll.addView(content);
+        LinearLayout bar=new LinearLayout(this);bar.setPadding(ReaderUi.dp(this, 12),ReaderUi.dp(this, 8),ReaderUi.dp(this, 12),ReaderUi.dp(this, 8));bar.setGravity(Gravity.CENTER_VERTICAL);root.addView(bar);
+        Button back=ReaderUi.actionButton(this, "返回",()->finish());bar.addView(back);TextView title=ReaderUi.text(this,"关注偏好",23,ReaderUi.INK);bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));LinearLayout content=column();content.setPadding(ReaderUi.dp(this, 20),ReaderUi.dp(this, 8),ReaderUi.dp(this, 20),ReaderUi.dp(this, 24));scroll.addView(content);
         note(content,"选几个你关注的主题，也可以稍后设置。偏好仅保存在本机，不会作为画像发送给 AI，也不参与体验问卷回收。");
         PreferenceProfile existing=PreferenceProfile.load(this,profile);KeywordRules rules=KeywordRules.load(this,profile);unreadable=existing.loadFailed||rules.loadFailed;
         if(unreadable)note(content,"已有偏好或关键词暂时无法读取。保存前需要明确确认替换；返回不会改动原数据。");
         heading(content,"关注主题（建议 3—5 个）");
-        for(String name:RecommendationEngine.TOPICS){CheckBox choice=new CheckBox(this);choice.setText(name);choice.setTextSize(16);choice.setMinHeight(dp(48));choice.setChecked(existing.topics.contains(name));content.addView(choice);topics.add(choice);}
+        for(String name:RecommendationEngine.TOPICS){CheckBox choice=new CheckBox(this);choice.setText(name);choice.setTextSize(16);choice.setMinHeight(ReaderUi.dp(this, 48));choice.setChecked(existing.topics.contains(name));content.addView(choice);topics.add(choice);}
         heading(content,"优先关注关键词");priority=editor(content,"如：志愿服务、奖学金、创新竞赛",String.join("\n",rules.priorityWords));
         note(content,"每行一个，也可用逗号分隔。匹配词语会提高相关通知的推荐和提醒优先级。");
         heading(content,"屏蔽词（选填）");blocked=editor(content,"填写你明确不想看到的词语",String.join("\n",rules.blockedWords));
         note(content,"屏蔽词匹配标题和已缓存正文，优先于关注词；不会自动扩展同义词。保存前可预览本机命中示例。");
-        content.addView(button("预览关键词命中",this::preview));
-        heading(content,"适用对象（选填）");audience=new Spinner(this);audience.setContentDescription("适用对象");ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,PreferenceProfile.AUDIENCES);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);audience.setAdapter(adapter);audience.setSelection(PreferenceProfile.AUDIENCES.indexOf(existing.audience));content.addView(audience,new LinearLayout.LayoutParams(-1,dp(52)));
+        content.addView(ReaderUi.actionButton(this, "预览关键词命中",this::preview));
+        heading(content,"适用对象（选填）");audience=new Spinner(this);audience.setContentDescription("适用对象");ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,PreferenceProfile.AUDIENCES);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);audience.setAdapter(adapter);audience.setSelection(PreferenceProfile.AUDIENCES.indexOf(existing.audience));content.addView(audience,new LinearLayout.LayoutParams(-1,ReaderUi.dp(this, 52)));
         learning=toggle(content,"根据主动反馈优化推荐（仅本机）",existing.learningEnabled);themeAlerts=toggle(content,"关注主题优先提醒",!existing.onboardingDone||existing.themeAlerts);
         note(content,"“多推荐此类 / 不感兴趣”影响排序。已读和未读不代表喜好，学习结果不会自行升级为响铃提醒。系统通知仍受权限、免打扰与后台限制影响。");
-        content.addView(button("重置推荐学习",()->new AlertDialog.Builder(this).setTitle("重置推荐学习？").setMessage("删除本机主动反馈形成的主题权重，保留关注主题、关键词、通知和阅读状态。").setPositiveButton("重置",(d,w)->{if(current())Toast.makeText(this,RecommendationEngine.resetFeedback(this,profile)?"已重置推荐学习":"重置失败，请重试",Toast.LENGTH_SHORT).show();}).setNegativeButton("取消",null).show()));
-        content.addView(button("保存关注偏好",this::save));
-        if(!existing.onboardingDone)content.addView(button("暂时跳过",()->{if(current()&&PreferenceProfile.skip(this,profile)){setResult(RESULT_OK);finish();}}));
+        content.addView(ReaderUi.actionButton(this, "重置推荐学习",()->new AlertDialog.Builder(this).setTitle("重置推荐学习？").setMessage("删除本机主动反馈形成的主题权重，保留关注主题、关键词、通知和阅读状态。").setPositiveButton("重置",(d,w)->{if(current())Toast.makeText(this,RecommendationEngine.resetFeedback(this,profile)?"已重置推荐学习":"重置失败，请重试",Toast.LENGTH_SHORT).show();}).setNegativeButton("取消",null).show()));
+        content.addView(ReaderUi.actionButton(this, "保存关注偏好",this::save));
+        if(!existing.onboardingDone)content.addView(ReaderUi.actionButton(this, "暂时跳过",()->{if(current()&&PreferenceProfile.skip(this,profile)){setResult(RESULT_OK);finish();}}));
     }
     private boolean current(){return PreferenceProfile.ownsCurrent(this,profile);}
     private void save(){
@@ -73,12 +73,10 @@ public final class InterestsActivity extends Activity {
         }catch(RuntimeException invalid){runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())Toast.makeText(this,"暂时无法读取缓存，请稍后再试",Toast.LENGTH_LONG).show();});}});
     }
     private LinearLayout column(){LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);return page;}
-    private Button button(String title,Runnable action){Button view=new Button(this);view.setText(title);view.setAllCaps(false);view.setMinHeight(dp(48));view.setOnClickListener(v->action.run());return view;}
-    private void heading(LinearLayout page,String value){TextView view=ReaderUi.text(this,value,17,ReaderUi.INK);view.setPadding(0,dp(22),0,dp(8));page.addView(view);}
-    private void note(LinearLayout page,String value){TextView view=ReaderUi.text(this,value,14,ReaderUi.MUTED);view.setLineSpacing(dp(4),1);view.setPadding(0,dp(6),0,dp(10));page.addView(view);}
+    private void heading(LinearLayout page,String value){TextView view=ReaderUi.text(this,value,17,ReaderUi.INK);view.setPadding(0,ReaderUi.dp(this, 22),0,ReaderUi.dp(this, 8));page.addView(view);}
+    private void note(LinearLayout page,String value){TextView view=ReaderUi.text(this,value,14,ReaderUi.MUTED);view.setLineSpacing(ReaderUi.dp(this, 4),1);view.setPadding(0,ReaderUi.dp(this, 6),0,ReaderUi.dp(this, 10));page.addView(view);}
     private EditText editor(LinearLayout page,String hint,String value){EditText input=new EditText(this);input.setHint(hint);input.setContentDescription(hint);input.setText(value);input.setTextSize(16);input.setMinLines(2);input.setMaxLines(6);input.setGravity(Gravity.TOP);input.setSaveEnabled(false);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(6000)});page.addView(input,new LinearLayout.LayoutParams(-1,-2));return input;}
-    private Switch toggle(LinearLayout page,String label,boolean checked){Switch view=new Switch(this);view.setText(label);view.setTextSize(15);view.setMinHeight(dp(60));view.setChecked(checked);page.addView(view,new LinearLayout.LayoutParams(-1,-2));return view;}
-    private int dp(int value){return ReaderUi.dp(this,value);}
+    private Switch toggle(LinearLayout page,String label,boolean checked){Switch view=new Switch(this);view.setText(label);view.setTextSize(15);view.setMinHeight(ReaderUi.dp(this, 60));view.setChecked(checked);page.addView(view,new LinearLayout.LayoutParams(-1,-2));return view;}
     @Override protected void onResume(){super.onResume();if(profile!=null&&!current())finish();}
     @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
 }

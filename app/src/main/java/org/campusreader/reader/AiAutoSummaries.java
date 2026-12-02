@@ -152,7 +152,7 @@ public final class AiAutoSummaries {
         if(changed)write(c,profile,tasks);return next;}}
     private static void markWaiting(Context c,String profile,String state){synchronized(QUEUE_LOCK){List<Task> tasks=read(c,profile);for(Task t:tasks)if(t.state.equals("waiting"))t.state=state;write(c,profile,tasks);}updated(c);}
     private static void setState(Context c,String profile,Task task,String state){synchronized(QUEUE_LOCK){List<Task> tasks=read(c,profile);for(Task t:tasks)if(t.id.equals(task.id)){t.state=state;break;}write(c,profile,tasks);}}
-    private static AtomicFile file(Context c,String profile){if(!profile.equals("local")&&!profile.matches("campus:[a-f0-9]{64}"))throw new IllegalArgumentException("Invalid profile");return new AtomicFile(new File(c.getApplicationContext().getNoBackupFilesDir(),"ai-queue-"+SummaryInput.hash(profile)+".json"));}
+    private static AtomicFile file(Context c,String profile){Profiles.requireValid(profile);return new AtomicFile(new File(c.getApplicationContext().getNoBackupFilesDir(),"ai-queue-"+SummaryInput.hash(profile)+".json"));}
     static List<Task> read(Context c,String profile){
         AtomicFile file=file(c,profile);List<Task> tasks=new ArrayList<>();if(!file.getBaseFile().exists()&&!new File(file.getBaseFile()+".bak").exists())return tasks;
         try(InputStream input=file.openRead()){

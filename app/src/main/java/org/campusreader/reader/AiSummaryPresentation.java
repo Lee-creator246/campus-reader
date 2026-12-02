@@ -68,7 +68,7 @@ public final class AiSummaryPresentation {
         long generation;boolean registered,attached;Future<?> load;
         final BroadcastReceiver receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){reload();}};
         final Runnable accountCheck=new Runnable(){@Override public void run(){if(!attached)return;if(!AiProfile.owns(activity,profile)){generation++;removeAllViews();note(Preview.this,"账号已变化，请重新打开预览。",14,ReaderUi.MUTED);return;}main.postDelayed(this,1000);}};
-        Preview(Activity activity,String profile,NoticeKey key){super(activity);this.activity=activity;this.profile=profile;this.key=key;app=activity.getApplicationContext();setOrientation(VERTICAL);setPadding(dp(activity,16),dp(activity,8),dp(activity,16),dp(activity,12));note(this,"正在读取本机摘要…",14,ReaderUi.MUTED);}
+        Preview(Activity activity,String profile,NoticeKey key){super(activity);this.activity=activity;this.profile=profile;this.key=key;app=activity.getApplicationContext();setOrientation(VERTICAL);setPadding(ReaderUi.dp(activity,16),ReaderUi.dp(activity,8),ReaderUi.dp(activity,16),ReaderUi.dp(activity,12));note(this,"正在读取本机摘要…",14,ReaderUi.MUTED);}
         @Override protected void onAttachedToWindow(){super.onAttachedToWindow();attached=true;if(!registered){IntentFilter filter=new IntentFilter(AiAutoSummaries.ACTION_UPDATED);if(Build.VERSION.SDK_INT>=33)app.registerReceiver(receiver,filter,Context.RECEIVER_NOT_EXPORTED);else app.registerReceiver(receiver,filter);registered=true;}reload();main.post(accountCheck);}
         @Override protected void onDetachedFromWindow(){attached=false;generation++;if(registered){app.unregisterReceiver(receiver);registered=false;}if(load!=null)load.cancel(true);main.removeCallbacks(accountCheck);super.onDetachedFromWindow();}
         void reload(){if(!attached)return;final long token=++generation;if(load!=null)load.cancel(true);load=READERS.submit(()->{Cached cached=loadCached(activity,profile,key);main.post(()->{
@@ -90,7 +90,7 @@ public final class AiSummaryPresentation {
                 Button refs=new Button(activity);refs.setText("相关政策参考 · "+cached.summary.links.size()+" 项 ▾");refs.setAllCaps(false);page.addView(refs);
                 LinearLayout policy=new LinearLayout(activity);policy.setOrientation(LinearLayout.VERTICAL);policy.setVisibility(View.GONE);page.addView(policy);
                 refs.setOnClickListener(v->policy.setVisibility(policy.getVisibility()==View.GONE?View.VISIBLE:View.GONE));
-                for(AiGroundedSummary.Link link:cached.summary.links){TextView item=note(policy,link.policy.title+" · 适用性待核对",14,ReaderUi.BLUE);item.setMinHeight(dp(activity,48));item.setOnClickListener(v->showEvidence(activity,profile,key,cached,new AiBriefSummary.Reference(link.policy,link.policy.text)));}
+                for(AiGroundedSummary.Link link:cached.summary.links){TextView item=note(policy,link.policy.title+" · 适用性待核对",14,ReaderUi.BLUE);item.setMinHeight(ReaderUi.dp(activity,48));item.setOnClickListener(v->showEvidence(activity,profile,key,cached,new AiBriefSummary.Reference(link.policy,link.policy.text)));}
             }
             if(cached.summary.discarded>0)note(page,"部分表述未通过校验，已隐藏或改为原文摘录。",12,ReaderUi.MUTED);
         }else{
@@ -128,7 +128,7 @@ public final class AiSummaryPresentation {
     }
     private static void showEvidence(Activity activity,String profile,NoticeKey key,Cached cached,AiBriefSummary.Reference reference){
         if(!current(activity,profile,key,cached)){Toast.makeText(activity,"资料已变化，请重新打开摘要",Toast.LENGTH_SHORT).show();return;}
-        AiEvidence.Unit unit=reference.unit;LinearLayout content=new LinearLayout(activity);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(activity,20),dp(activity,12),dp(activity,20),dp(activity,20));
+        AiEvidence.Unit unit=reference.unit;LinearLayout content=new LinearLayout(activity);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(ReaderUi.dp(activity,20),ReaderUi.dp(activity,12),ReaderUi.dp(activity,20),ReaderUi.dp(activity,20));
         note(content,unit.kind.equals("policy")?"政策参考 · 适用性待核对":"通知原文",13,ReaderUi.BLUE);
         note(content,unit.title,17,ReaderUi.INK);note(content,(unit.kind.equals("policy")?"第 "+unit.page+" 页 · ":"")+"第 "+unit.paragraph+" 段\n"+unit.meta,12,ReaderUi.MUTED);
         SpannableString passage=new SpannableString(unit.sourceText);if(reference.start>=0&&reference.end<=passage.length())passage.setSpan(new BackgroundColorSpan(0xffffeb99),reference.start,reference.end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -142,6 +142,5 @@ public final class AiSummaryPresentation {
         Runnable check=new Runnable(){@Override public void run(){if(!dialog.isShowing())return;if(!current(activity,profile,key,cached)){dialog.dismiss();return;}content.postDelayed(this,1000);}};
         dialog.setOnDismissListener(d->{content.removeCallbacks(check);activity.getApplication().unregisterActivityLifecycleCallbacks(lifecycle);});activity.getApplication().registerActivityLifecycleCallbacks(lifecycle);dialog.show();content.postDelayed(check,1000);
     }
-    private static TextView note(LinearLayout parent,String value,int size,int color){TextView t=ReaderUi.text(parent.getContext(),value,size,color);t.setPadding(0,dp(parent.getContext(),6),0,dp(parent.getContext(),6));t.setLineSpacing(dp(parent.getContext(),3),1);parent.addView(t);return t;}
-    private static int dp(Context c,int value){return ReaderUi.dp(c,value);}
+    private static TextView note(LinearLayout parent,String value,int size,int color){TextView t=ReaderUi.text(parent.getContext(),value,size,color);t.setPadding(0,ReaderUi.dp(parent.getContext(),6),0,ReaderUi.dp(parent.getContext(),6));t.setLineSpacing(ReaderUi.dp(parent.getContext(),3),1);parent.addView(t);return t;}
 }

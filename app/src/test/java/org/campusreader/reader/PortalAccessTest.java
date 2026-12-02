@@ -28,7 +28,7 @@ public class PortalAccessTest {
         app=RuntimeEnvironment.getApplication();
         app.getSharedPreferences("campus-configuration",0).edit().clear().commit();
         app.getSharedPreferences("portal-account",0).edit().clear().commit();
-        for(String name:new String[]{"loaded","consent","changing","restartRequired"}){
+        for(String name:new String[]{"loaded","consent"}){
             java.lang.reflect.Field f=CampusConfiguration.class.getDeclaredField(name);f.setAccessible(true);f.setBoolean(null,false);
         }
         PortalAccess.invalidate();CampusSite.clear();

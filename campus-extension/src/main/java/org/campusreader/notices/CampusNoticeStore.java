@@ -6,12 +6,11 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.text.Html;
+import org.campusreader.config.Hashes;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.*;
 
 /** Account-scoped, worker-thread cache. Migration and pruning never delete notice identities or flags. */
@@ -216,5 +215,5 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
     private static String string(Cursor c,String col){return c.getString(c.getColumnIndexOrThrow(col));}
     private static long number(Cursor c,String col){return c.getLong(c.getColumnIndexOrThrow(col));}
     private static String[] keyArgs(NoticeKey key){if(key==null)throw new IllegalArgumentException("Missing key");return new String[]{key.source,key.stableId};}
-    private static String databaseName(String profile){NoticeKey.requireText(profile,"localProfileId");try{byte[] digest=MessageDigest.getInstance("SHA-256").digest(profile.getBytes(StandardCharsets.UTF_8));StringBuilder hex=new StringBuilder();for(byte b:digest)hex.append(String.format(Locale.ROOT,"%02x",b&255));return "campus-notices-"+hex+".db";}catch(NoSuchAlgorithmException e){throw new AssertionError(e);}}
+    private static String databaseName(String profile){NoticeKey.requireText(profile,"localProfileId");return "campus-notices-"+Hashes.sha256Hex(profile)+".db";}
 }

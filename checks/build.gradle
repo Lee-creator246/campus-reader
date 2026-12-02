@@ -7,7 +7,7 @@ sourceSets.main.java {
     srcDir '../app/src/main/java'
     srcDir '../campus-auth/src/main/java'
     include '**/NoticeKey.java', '**/CanonicalUrlIdentity.java', '**/CampusNotice.java', '**/CachedNotice.java', '**/NoticeTag.java'
-    include '**/CampusPortalParser.java', '**/KeywordTerms.java', '**/SyncGate.java', '**/RssParser.java', '**/NoticeRefreshPlan.java', '**/MediaSafety.java', '**/PortalBatchDownloader.java', '**/DeferredPortalRefresh.java'
+    include '**/CampusPortalParser.java', '**/KeywordTerms.java', '**/SyncGate.java', '**/RssParser.java', '**/NoticeRefreshPlan.java', '**/MediaSafety.java', '**/DeferredPortalRefresh.java'
     include '**/*Checks.java'
     include '**/CampusConnectionStatus.java'
     include '**/AiPolicy.java', '**/SummaryInput.java'

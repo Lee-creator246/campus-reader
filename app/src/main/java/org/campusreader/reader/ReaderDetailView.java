@@ -70,11 +70,11 @@ final class ReaderDetailView {
         LinearLayout root = column();
         root.setBackgroundColor(ReaderUi.SURFACE);
         LinearLayout top = row();
-        top.addView(icon("close", "返回通知列表", v -> activity.showList()), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        top.addView(icon("close", "返回通知列表", v -> activity.showList()), new LinearLayout.LayoutParams(ReaderUi.dp(activity, 48), ReaderUi.dp(activity, 48)));
         TextView sourceName = text(
                 CampusPortalParser.SOURCE.equals(notice.key.source) ? "校内通知" : activity.sourceTitle, 13, MUTED);
         sourceName.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(sourceName, new LinearLayout.LayoutParams(0, dp(48), 1));
+        top.addView(sourceName, new LinearLayout.LayoutParams(0, ReaderUi.dp(activity, 48), 1));
         root.addView(top);
         root.addView(new ReaderSummaryPanel(activity, AiSummaryPresentation.view(activity, p, notice.key)),
                 new LinearLayout.LayoutParams(-1, -2));
@@ -106,8 +106,8 @@ final class ReaderDetailView {
                 .setCompoundDrawablesWithIntrinsicBounds(null, ReaderUi.icon(activity, "more", INK), null, null);
 
         if (!hasBody) {
-            root.addView(button("正文已清理 · 联网重新获取", v -> refetchBody(cached)),
-                    new LinearLayout.LayoutParams(-1, dp(48)));
+            root.addView(ReaderUi.button(activity, "正文已清理 · 联网重新获取", v -> refetchBody(cached)),
+                    new LinearLayout.LayoutParams(-1, ReaderUi.dp(activity, 48)));
         }
 
         detailWeb = new WebView(activity);
@@ -397,23 +397,5 @@ final class ReaderDetailView {
         return v;
     }
 
-    private Button button(String value, View.OnClickListener click) {
-        Button b = new Button(activity);
-        b.setText(value);
-        b.setTextSize(14);
-        b.setTextColor(BLUE);
-        b.setAllCaps(false);
-        b.setMinWidth(dp(48));
-        b.setMinimumWidth(dp(48));
-        b.setMinHeight(dp(48));
-        b.setMinimumHeight(dp(48));
-        b.setPadding(dp(8), 0, dp(8), 0);
-        ReaderUi.selectable(b);
-        if (click != null) b.setOnClickListener(click);
-        return b;
-    }
 
-    private int dp(int value) {
-        return Math.round(value * activity.getResources().getDisplayMetrics().density);
-    }
 }

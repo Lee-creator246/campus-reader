@@ -4,10 +4,9 @@ import android.app.*;
 import android.content.*;
 import android.net.Uri;
 import android.os.Build;
+import org.campusreader.config.Hashes;
 import org.campusreader.notices.*;
 import org.json.*;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.*;
 
 /** User-chosen times, persisted separately from reading status. Uses inexact system alarms. */
@@ -17,9 +16,7 @@ final class NoticeReminders {
     private static final Object LOCK=new Object();
     private NoticeReminders(){}
     private static SharedPreferences preferences(Context c){return c.getApplicationContext().getSharedPreferences("notice-reminders",Context.MODE_PRIVATE);}
-    static String identity(String profile,NoticeKey key){
-        try{byte[] digest=MessageDigest.getInstance("SHA-256").digest((profile+'\0'+key.source+'\0'+key.stableId).getBytes(StandardCharsets.UTF_8));StringBuilder s=new StringBuilder();for(byte b:digest)s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}catch(Exception e){throw new IllegalStateException(e);}
-    }
+    static String identity(String profile,NoticeKey key){return Hashes.sha256Hex(profile+'\0'+key.source+'\0'+key.stableId);}
     private static PendingIntent pending(Context c,String id){return PendingIntent.getBroadcast(c,0,new Intent(c,NoticeReminderReceiver.class).setAction(ACTION).setData(Uri.parse("campus-reminder://notice/"+id)),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
     static boolean schedule(Context context,String profile,NoticeKey key,long when){
         if(!profile.equals(PortalAccess.currentProfile(context))||when<=System.currentTimeMillis()||when-System.currentTimeMillis()>366L*86400000)return false;

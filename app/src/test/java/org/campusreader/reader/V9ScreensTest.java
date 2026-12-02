@@ -39,7 +39,7 @@ public class V9ScreensTest {
     }
     @Test public void vpnScreenPromptsConsentWithoutStartingSdk(){
         app.getSharedPreferences("campus-configuration",0).edit().clear().commit();
-        for(String field:new String[]{"loaded","consent","changing","restartRequired"})ReflectionHelpers.setStaticField(CampusConfiguration.class,field,false);
+        for(String field:new String[]{"loaded","consent"})ReflectionHelpers.setStaticField(CampusConfiguration.class,field,false);
         CampusSite.clear();CampusConfiguration.load(app);
         ActivityController<CampusAuthActivity> controller=Robolectric.buildActivity(CampusAuthActivity.class).setup();CampusAuthActivity activity=controller.get();
         assertFalse(CampusConfiguration.hasConsent());assertFalse(CampusApplication.auth().isSdkInitialized());

@@ -95,7 +95,6 @@ public final class CampusAuthController implements SFAuthResultListener, SFTunne
     public State getState() { return state; }
     public boolean isAccessReady() { return connectionAllowed() && state == State.ACCESS_READY; }
     public boolean isSdkInitialized() { return CampusSdk.wasInitializationAttempted(); }
-    public boolean isRestartRequired() { return CampusConfiguration.requiresRestart(); }
     public String getProfileId() { return profileId; }
     public boolean isPortalAuthenticationRequired() { return portalAuthenticationRequired; }
     /** UI-only snapshot; never restores a session or infers successful portal login. */
@@ -105,7 +104,7 @@ public final class CampusAuthController implements SFAuthResultListener, SFTunne
             portal = CampusConnectionStatus.PortalState.LOGIN_REQUIRED;
         String observedState = state == State.ACCESS_READY && !isAccessReady() ? State.DISCONNECTED.name() : state.name();
         return CampusConnectionStatus.describe(CampusConfiguration.isConfigured(),
-                CampusConfiguration.requiresRestart(), observedState, portal);
+                false, observedState, portal);
     }
     /** Sanitized enum/boolean/numeric diagnostics only; contains no account, ticket or password. */
     public String getDiagnostics() { return diagnostics; }

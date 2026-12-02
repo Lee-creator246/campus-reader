@@ -1,6 +1,7 @@
 package org.campusreader.reader;
 
 import org.campusreader.config.CampusSite;
+import org.campusreader.config.Hashes;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
@@ -27,11 +28,7 @@ final class MediaSafety {
     static String readerProfile(String account) {
         String site=CampusSite.scopeId();
         if(site.isEmpty()||account==null||account.trim().isEmpty())return "local";
-        try {
-            byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest((site+'\0'+account.trim()).getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex=new StringBuilder();for(byte value:digest)hex.append(String.format(Locale.ROOT,"%02x",value&255));
-            return "campus:"+hex;
-        }catch(java.security.NoSuchAlgorithmException impossible){throw new AssertionError(impossible);}
+        return "campus:"+Hashes.sha256Hex(site+'\0'+account.trim());
     }
     static long copyBounded(InputStream input, OutputStream output, long limit, long declared) throws IOException {
         if (limit <= 0 || declared > limit) throw new Rejected("SIZE_LIMIT");

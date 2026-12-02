@@ -25,7 +25,7 @@ public final class RulePreviewActivity extends Activity {
         ((TextView)findViewById(R.id.reader_text_action_bar_title)).setText(blockedOnly?"已屏蔽内容":"规则预览");
         TextView back=findViewById(R.id.reader_text_action_bar_left);back.setText("返回");back.setVisibility(View.VISIBLE);back.setOnClickListener(v->finish());
         findViewById(R.id.reader_text_action_bar_done).setVisibility(View.GONE);
-        page=findViewById(R.id.reader_ll_container);page.setPadding(dp(20),dp(12),dp(20),dp(24));
+        page=findViewById(R.id.reader_ll_container);page.setPadding(ReaderUi.dp(this, 20),ReaderUi.dp(this, 12),ReaderUi.dp(this, 20),ReaderUi.dp(this, 24));
         status=label("正在检查本地内容…",14);page.addView(status);
         worker.execute(this::load);
     }
@@ -54,17 +54,16 @@ public final class RulePreviewActivity extends Activity {
     }
     private static String asciiFold(String value){StringBuilder out=new StringBuilder(value);for(int i=0;i<out.length();i++){char c=out.charAt(i);if(c>='A'&&c<='Z')out.setCharAt(i,(char)(c+32));}return out.toString();}
     private void group(String title,List<CachedNotice> rows,Map<NoticeKey,String> reasons){
-        TextView heading=label(title,17);heading.setPadding(0,dp(24),0,dp(8));page.addView(heading);
+        TextView heading=label(title,17);heading.setPadding(0,ReaderUi.dp(this, 24),0,ReaderUi.dp(this, 8));page.addView(heading);
         if(rows.isEmpty()){page.addView(label("没有命中内容",14));return;}
-        for(CachedNotice row:rows){LinearLayout cell=new LinearLayout(this);cell.setOrientation(LinearLayout.VERTICAL);cell.setPadding(0,dp(14),0,dp(14));cell.setMinimumHeight(dp(64));
+        for(CachedNotice row:rows){LinearLayout cell=new LinearLayout(this);cell.setOrientation(LinearLayout.VERTICAL);cell.setPadding(0,ReaderUi.dp(this, 14),0,ReaderUi.dp(this, 14));cell.setMinimumHeight(ReaderUi.dp(this, 64));
             cell.addView(label(row.content.title,16));TextView reason=label(reasons.get(row.content.key),12);reason.setTextColor(ReaderUi.MUTED);cell.addView(reason);
             cell.setOnClickListener(v->{String body=row.bodyCached?org.jsoup.Jsoup.parse(row.content.bodyHtml).text():"正文已清理。可返回列表联网获取。";if(body.length()>8000)body=body.substring(0,8000)+"\n（预览到此，完整内容请打开原文）";
                 new AlertDialog.Builder(this).setTitle(row.content.title).setMessage(reasons.get(row.content.key)+"\n\n"+body+"\n\n本预览不会标为已读。").setNegativeButton("返回",null).show();});
             cell.setFocusable(true);cell.setContentDescription(row.content.title+"，"+reasons.get(row.content.key));page.addView(cell);
-            View line=new View(this);line.setBackgroundColor(ReaderUi.LINE);page.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
+            View line=new View(this);line.setBackgroundColor(ReaderUi.LINE);page.addView(line,new LinearLayout.LayoutParams(-1,ReaderUi.dp(this, 1)));
         }
     }
-    private TextView label(String text,int size){TextView view=ReaderUi.text(this,text,size,ReaderUi.INK);view.setLineSpacing(dp(4),1);return view;}
-    private int dp(int value){return ReaderUi.dp(this,value);}
+    private TextView label(String text,int size){TextView view=ReaderUi.text(this,text,size,ReaderUi.INK);view.setLineSpacing(ReaderUi.dp(this, 4),1);return view;}
     @Override public void onDestroy(){worker.shutdownNow();super.onDestroy();}
 }

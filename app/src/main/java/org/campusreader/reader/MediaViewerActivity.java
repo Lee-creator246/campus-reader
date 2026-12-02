@@ -20,11 +20,11 @@ public final class MediaViewerActivity extends Activity {
         setContentView(R.layout.reader_activity_viewimage);
         ViewGroup frame=findViewById(R.id.reader_previewFrame);frame.setBackgroundColor(Color.BLACK);
         ImageView original=findViewById(R.id.reader_photoPreview);ViewGroup.LayoutParams originalParams=original.getLayoutParams();int position=frame.indexOfChild(original);frame.removeView(original);
-        view=new ZoomImage();view.setId(R.id.reader_photoPreview);view.setElevation(dp(3));frame.addView(view,position,originalParams);
+        view=new ZoomImage();view.setId(R.id.reader_photoPreview);view.setElevation(ReaderUi.dp(this, 3));frame.addView(view,position,originalParams);
         view.setContentDescription("图片。点按打开保存、分享和切换图片菜单；双指缩放，双击还原。");view.setFocusable(true);view.setOnClickListener(v->showImageActions());view.setOnLongClickListener(v->{showImageActions();return true;});
-        loading=findViewById(R.id.reader_load_progress);loading.setElevation(dp(4));
+        loading=findViewById(R.id.reader_load_progress);loading.setElevation(ReaderUi.dp(this, 4));
         loading.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-        status=ReaderUi.text(this,"",14,Color.WHITE);status.setGravity(Gravity.CENTER);status.setPadding(dp(24),dp(24),dp(24),dp(24));status.setElevation(dp(5));
+        status=ReaderUi.text(this,"",14,Color.WHITE);status.setGravity(Gravity.CENTER);status.setPadding(ReaderUi.dp(this, 24),ReaderUi.dp(this, 24),ReaderUi.dp(this, 24),ReaderUi.dp(this, 24));status.setElevation(ReaderUi.dp(this, 5));
         RelativeLayout.LayoutParams messageLayout=new RelativeLayout.LayoutParams(-1,-2);messageLayout.addRule(RelativeLayout.CENTER_IN_PARENT);frame.addView(status,messageLayout);status.setOnClickListener(v->load());
         load();
     }
@@ -53,7 +53,6 @@ public final class MediaViewerActivity extends Activity {
             }catch(Exception failure){runOnUiThread(()->{if(token==revision&&MediaActions.alive(this)){failed=true;loading.setVisibility(View.GONE);status.setText("图片加载失败\n检查连接后点按重试");status.setVisibility(View.VISIBLE);}});}
         });
     }
-    private int dp(int value){return ReaderUi.dp(this,value);}
     @Override protected void onDestroy(){revision++;if(view!=null)view.setImageDrawable(null);super.onDestroy();}
     private final class ZoomImage extends ImageView {
         private final Matrix transform=new Matrix();private final ScaleGestureDetector scale;private final GestureDetector gestures;private float zoom=1;

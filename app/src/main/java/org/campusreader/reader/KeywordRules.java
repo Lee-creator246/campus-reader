@@ -65,5 +65,5 @@ public final class KeywordRules {
     private String encoded(){try{return new JSONObject().put("blockedEnabled",blockedEnabled).put("blockedWords",new JSONArray(blockedWords)).put("priorityEnabled",priorityEnabled).put("priorityWords",new JSONArray(priorityWords)).toString();}catch(JSONException impossible){throw new IllegalStateException(impossible);}}
     private static List<String> words(JSONArray array)throws JSONException{List<String> result=new ArrayList<>();if(array!=null)for(int i=0;i<array.length();i++)result.add(array.getString(i));return result;}
     private static SharedPreferences preferences(Context context){return context.getApplicationContext().getSharedPreferences("keyword-rules",Context.MODE_PRIVATE);}
-    private static String key(String profile){if(profile==null||!(profile.equals("local")||profile.matches("campus:[a-f0-9]{64}")))throw new IllegalArgumentException("Invalid rule owner");return "rules:"+profile;}
+    private static String key(String profile){if(!Profiles.isValid(profile))throw new IllegalArgumentException("Invalid rule owner");return "rules:"+profile;}
 }

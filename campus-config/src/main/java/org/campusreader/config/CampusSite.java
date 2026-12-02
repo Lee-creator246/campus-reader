@@ -4,8 +4,6 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -247,16 +245,7 @@ public final class CampusSite {
     }
 
     private static String scopeFor(String domain, String vpn, String portal, String login) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(
-                    ("campus-site-v1\n" + domain + "\n" + vpn + "\n" + portal + "\n" + login)
-                            .getBytes(StandardCharsets.UTF_8));
-            StringBuilder result = new StringBuilder("site-");
-            for (byte value : digest) result.append(String.format(Locale.ROOT, "%02x", value & 0xff));
-            return result.toString();
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException("SHA-256 unavailable", impossible);
-        }
+        return "site-" + Hashes.sha256Hex("campus-site-v1\n" + domain + "\n" + vpn + "\n" + portal + "\n" + login);
     }
 
     private static String lower(String value) { return value.toLowerCase(Locale.ROOT); }

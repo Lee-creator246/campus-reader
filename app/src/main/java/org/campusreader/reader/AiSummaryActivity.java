@@ -80,16 +80,16 @@ public final class AiSummaryActivity extends Activity {
         catch(IllegalArgumentException invalid){finish();return;}
         settings=new AiSettings(this,profile);library=new PolicyLibrary(this,profile);
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(20),dp(16),dp(20),dp(24));page.setBackgroundColor(Color.WHITE);
+        page.setPadding(ReaderUi.dp(this, 20),ReaderUi.dp(this, 16),ReaderUi.dp(this, 20),ReaderUi.dp(this, 24));page.setBackgroundColor(Color.WHITE);
         ScrollView scroll=new ScrollView(this);scroll.addView(page);setContentView(scroll);
-        button(page,"‹ 返回通知正文",this::finish);
+        ReaderUi.actionButton(page,"‹ 返回通知正文",this::finish);
         note(page,"AI 通知摘要",23,ReaderUi.INK);title=note(page,"正在读取本机正文…",17,ReaderUi.INK);
         note(page,"简洁概述附数字引用，点击数字查看原文依据。图片和附件未解析，日期、条件和例外仍需核对全文。",13,ReaderUi.MUTED);
         policyStatus=note(page,"",13,ReaderUi.MUTED);
         status=note(page,"",14,ReaderUi.BLUE);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        generate=button(page,"生成摘要",this::confirm);cancel=button(page,"取消本次生成",()->cancelActive(true));cancel.setEnabled(false);
-        button(page,"政策资料库",()->openSettings(PolicyLibraryActivity.class));
-        button(page,"AI 服务设置",()->openSettings(AiSettingsActivity.class));
+        generate=ReaderUi.actionButton(page,"生成摘要",this::confirm);cancel=ReaderUi.actionButton(page,"取消本次生成",()->cancelActive(true));cancel.setEnabled(false);
+        ReaderUi.actionButton(page,"政策资料库",()->openSettings(PolicyLibraryActivity.class));
+        ReaderUi.actionButton(page,"AI 服务设置",()->openSettings(AiSettingsActivity.class));
         results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);page.addView(results);
     }
     private void openSettings(Class<? extends Activity> activity){if(busy)interruptedByLeaving=true;cancelActive(false);startActivity(new Intent(this,activity).putExtra("profile",profile));}
@@ -160,7 +160,7 @@ public final class AiSummaryActivity extends Activity {
             if(AiAutoSummaries.isPending(this,profile,key)){status.setText("该通知正在自动处理，完成后会更新；离开本页也可继续。");return;}
             startGeneration(source,service,context);return;
         }
-        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(18),dp(8),dp(18),dp(8));
+        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(ReaderUi.dp(this, 18),ReaderUi.dp(this, 8),ReaderUi.dp(this, 18),ReaderUi.dp(this, 8));
         note(content,"发送到："+URI.create(service.endpoint).getHost()+"\n模型："+service.model+"\n通知："+source.title+
                 "\n下方为本次将发送的完整资料，包括通知文字、选入的政策段落及其填写信息和候选标签。仅发送这些资料与摘要指令，不发送校园登录凭据、图片或附件文件。",13,ReaderUi.INK);
         note(content,"请确认资料允许交给该服务处理。政策段落由本地有限检索选出，可能遗漏相关文件；文件状态与范围由用户填写，应用未验证。",13,ReaderUi.MUTED);
@@ -237,29 +237,29 @@ public final class AiSummaryActivity extends Activity {
     private void showBrief(AiBriefSummary result,long generated,SummaryInput source,AiEvidence.Snapshot context){
         results.removeAllViews();note(results,"生成于 "+android.text.format.DateFormat.format("MM-dd HH:mm",generated),12,ReaderUi.MUTED);
         AiSummaryPresentation.render(results,this,profile,key,new AiSummaryPresentation.Cached(result,null,context,source,generated,settings.revision()));
-        for(String tag:result.tags){Button accept=button(results,"采纳标签："+tag,()->{});accept.setOnClickListener(v->acceptTag(tag,source,context,accept));}
+        for(String tag:result.tags){Button accept=ReaderUi.actionButton(results,"采纳标签："+tag,()->{});accept.setOnClickListener(v->acceptTag(tag,source,context,accept));}
     }
     private void showResult(AiGroundedSummary result,long generated,SummaryInput source,AiEvidence.Snapshot context){
         results.removeAllViews();note(results,"生成于 "+android.text.format.DateFormat.format("MM-dd HH:mm",generated),12,ReaderUi.MUTED);
         for(AiGroundedSummary.Field field:result.fields){
             note(results,field.label,16,ReaderUi.INK);
             if(field.evidence.isEmpty())note(results,"未找到可核实摘录，请查看原文",14,ReaderUi.MUTED);
-            for(AiEvidence.Unit unit:field.evidence){note(results,unit.text,15,ReaderUi.INK);button(results,"查看原文依据 · "+position(unit),()->showPassage(unit,source,context));}
+            for(AiEvidence.Unit unit:field.evidence){note(results,unit.text,15,ReaderUi.INK);ReaderUi.actionButton(results,"查看原文依据 · "+position(unit),()->showPassage(unit,source,context));}
         }
         note(results,"相关政策参考",17,ReaderUi.INK);
         if(result.links.isEmpty())note(results,"本次没有形成可核对的政策关联，不代表不存在相关规定。",13,ReaderUi.MUTED);
         for(AiGroundedSummary.Link link:result.links){
             note(results,link.policy.title,15,ReaderUi.INK);note(results,"模型建议关联，适用性待核对；不构成通知正式引用或政策效力判断。",13,ReaderUi.MUTED);
             note(results,link.policy.meta,12,ReaderUi.MUTED);note(results,link.policy.text,14,ReaderUi.INK);
-            button(results,"核对通知依据 · "+position(link.notice),()->showPassage(link.notice,source,context));
-            button(results,"核对政策依据 · "+position(link.policy),()->showPassage(link.policy,source,context));
+            ReaderUi.actionButton(results,"核对通知依据 · "+position(link.notice),()->showPassage(link.notice,source,context));
+            ReaderUi.actionButton(results,"核对政策依据 · "+position(link.policy),()->showPassage(link.policy,source,context));
         }
         note(results,"建议标签",17,ReaderUi.INK);
         if(result.tags.isEmpty())note(results,"没有可核对的标签建议；可以继续使用手动标签。",13,ReaderUi.MUTED);
         for(AiGroundedSummary.Tag tag:result.tags){
             note(results,tag.name,15,ReaderUi.INK);
-            for(AiEvidence.Unit unit:tag.evidence)button(results,"标签依据 · "+position(unit),()->showPassage(unit,source,context));
-            Button accept=button(results,"采纳标签："+tag.name,()->{});
+            for(AiEvidence.Unit unit:tag.evidence)ReaderUi.actionButton(results,"标签依据 · "+position(unit),()->showPassage(unit,source,context));
+            Button accept=ReaderUi.actionButton(results,"采纳标签："+tag.name,()->{});
             accept.setOnClickListener(v->acceptTag(tag.name,source,context,accept));
         }
         if(result.discarded>0)note(results,"有 "+result.discarded+" 项未通过来源或格式校验，已隐藏。",13,0xffb3261e);
@@ -302,7 +302,7 @@ public final class AiSummaryActivity extends Activity {
         if(unit.start<0||unit.end>unit.sourceText.length()||unit.end<=unit.start)return;
         SpannableString marked=new SpannableString(unit.sourceText);
         marked.setSpan(new BackgroundColorSpan(0xffffeb99),unit.start,unit.end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(dp(20),dp(12),dp(20),dp(12));
+        LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setPadding(ReaderUi.dp(this, 20),ReaderUi.dp(this, 12),ReaderUi.dp(this, 20),ReaderUi.dp(this, 12));
         note(page,unit.title+"\n"+position(unit)+"\n"+unit.meta,13,ReaderUi.MUTED);
         TextView body=note(page,"",16,ReaderUi.INK);body.setText(marked);body.setTextIsSelectable(true);
         ScrollView scroll=new ScrollView(this);scroll.addView(page);
@@ -312,7 +312,5 @@ public final class AiSummaryActivity extends Activity {
         dialog.setOnDismissListener(d->{if(openEvidenceDialog==dialog)openEvidenceDialog=null;});
         dialog.setOnShowListener(d->{ScreenPrivacy.protect(dialog.getWindow());body.post(()->{if(body.getLayout()!=null)scroll.scrollTo(0,body.getTop()+body.getLayout().getLineTop(body.getLayout().getLineForOffset(unit.start)));});});dialog.show();
     }
-    private TextView note(LinearLayout page,String value,int size,int color){TextView text=ReaderUi.text(this,value,size,color);text.setLineSpacing(dp(3),1);text.setPadding(0,dp(8),0,dp(8));page.addView(text);return text;}
-    private Button button(LinearLayout page,String value,Runnable action){Button button=new Button(this);button.setText(value);button.setAllCaps(false);button.setMinHeight(dp(48));button.setOnClickListener(v->action.run());page.addView(button,new LinearLayout.LayoutParams(-1,-2));return button;}
-    private int dp(int value){return ReaderUi.dp(this,value);}
+    private TextView note(LinearLayout page,String value,int size,int color){TextView text=ReaderUi.text(this,value,size,color);text.setLineSpacing(ReaderUi.dp(this, 3),1);text.setPadding(0,ReaderUi.dp(this, 8),0,ReaderUi.dp(this, 8));page.addView(text);return text;}
 }

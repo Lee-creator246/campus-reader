@@ -27,7 +27,7 @@ final class PortalCredentialStore {
     private final KeyProvider keys;
     PortalCredentialStore(Context context,String profile){this(context,profile,new AndroidKeys());}
     PortalCredentialStore(Context context,String profile,KeyProvider keys){
-        if(profile==null||!profile.matches("campus:[a-f0-9]{64}"))throw new IllegalArgumentException("Invalid profile");
+        Profiles.requireCampus(profile);
         owner=SummaryInput.hash(CampusSite.scopeId()+"\0"+profile);alias="campus-reader-portal-"+owner;this.keys=keys;
         file=new AtomicFile(new File(context.getApplicationContext().getNoBackupFilesDir(),"portal-"+owner+".bin"));
     }
