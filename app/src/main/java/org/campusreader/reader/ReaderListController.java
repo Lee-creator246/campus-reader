@@ -95,6 +95,7 @@ final class ReaderListController {
     private String savedListScope = "";
     private String listScope = "";
     private boolean restoreListPending;
+    private boolean restoreScheduled;
     private boolean searchVisible;
     private String searchDraft = "";
     private long matchingCount;
@@ -272,6 +273,7 @@ final class ReaderListController {
 
         attachDrawer.run();
         restoreListPending = true;
+        restoreScheduled = false;
         return list;
     }
 
@@ -481,9 +483,12 @@ final class ReaderListController {
                     more.setVisibility(total > found.size() || CampusPortalParser.SOURCE.equals(s)
                             ? View.VISIBLE : View.GONE);
                     if (restoreListPending) {
-                        restoreListPending = false;
-                        if (queryScope.equals(savedListScope)) list.setSelectionFromTop(savedListPosition, savedListTop);
-                        else list.setSelection(0);
+                        if (queryScope.equals(savedListScope)) {
+                            applyRestoredListPosition(queryScope);
+                        } else {
+                            restoreListPending = false;
+                            list.setSelection(0);
+                        }
                     } else if (!queryScope.equals(listScope)) {
                         list.setSelection(0);
                     }
@@ -504,6 +509,37 @@ final class ReaderListController {
             try {
                 ImageCacheMaintenance.prune(activity, p);
             } catch (Exception ignored) {}
+        });
+    }
+
+    private void applyRestoredListPosition(String queryScope) {
+        final ListView targetList = list;
+        final int pos = savedListPosition;
+        final int top = savedListTop;
+        targetList.setSelectionFromTop(pos, top);
+        if (pos == 0 && top == 0) {
+            restoreListPending = false;
+            return;
+        }
+        if (restoreScheduled) return;
+        restoreScheduled = true;
+        Runnable apply = () -> {
+            if (targetList == list && !activity.detailVisible && queryScope.equals(listScope)) {
+                targetList.setSelectionFromTop(pos, top);
+                restoreListPending = false;
+            }
+        };
+        if (targetList.getChildCount() > 0 && targetList.getHeight() > 0) {
+            targetList.post(apply);
+            return;
+        }
+        targetList.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(
+                    View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                if (b - t <= 0) return;
+                targetList.removeOnLayoutChangeListener(this);
+                targetList.post(apply);
+            }
         });
     }
 
