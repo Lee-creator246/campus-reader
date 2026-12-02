@@ -120,6 +120,7 @@
   "app/src/test/java/org/campusreader/reader/AiTransportTest.java": "092a30c26d8ffb13945bb877c0ff4bb5b94fd6170cee8c9ba29b59b78ef479e2",
   "app/src/test/java/org/campusreader/reader/AiUiTest.java": "c03eb1e068dacf1f8d1ba60b4435b4aca0cc28d10f87ab0869bc772d9f48b89b",
   "app/src/test/java/org/campusreader/reader/CampusActionTest.java": "f7fef24ed190b824b1a38e7c60e417a7af01ff2e307de62ad68c4e71472cd97e",
+  "app/src/test/java/org/campusreader/reader/CampusNoticeStoreConcurrencyTest.java": "913895e0fbc11daa12b251b1708646c64487d5ed8f141f73a8c9f517b965f577",
   "app/src/test/java/org/campusreader/reader/DatabaseTestContext.java": "deea52c63885c3ffae9cb1d9ab5fbd0ad703ef18b4de4a3d6668c19ec03c577a",
   "app/src/test/java/org/campusreader/reader/MediaShareRevisionTest.java": "6fadbe364738335a5b2a106f5e2ab325b7e41c9251c308493c53160959bccbd1",
   "app/src/test/java/org/campusreader/reader/NoticeRemindersTest.java": "fe56319ce0f3cd3b2d42b005063b86da522d6545336da2baad57e3b5f52ddf52",
