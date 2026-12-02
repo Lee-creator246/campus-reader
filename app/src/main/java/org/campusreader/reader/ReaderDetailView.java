@@ -1,9 +1,7 @@
 package org.campusreader.reader;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
@@ -28,7 +26,6 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
 import java.util.function.BooleanSupplier;
 
 /** Notice detail WebView, bottom action bar, attachments/images, text zoom, and body refetch. */
@@ -37,33 +34,24 @@ final class ReaderDetailView {
     private static final int INK = ReaderUi.INK;
     private static final int MUTED = ReaderUi.MUTED;
 
-    interface Host {
-        SharedPreferences preferences();
-        String profile();
-        String sourceTitle();
-        int generation();
-        long foregroundRequestGeneration();
-        boolean isDetailVisible();
-        CampusPortalParser parser();
-        SubscriptionManager subscriptions();
-        ExecutorService network();
-        void ui(int token, Runnable action);
-        void onWillShowDetail();
-        void showList();
-        void loadCache();
-        void setFlag(NoticeKey key, boolean read, boolean value, Runnable after);
-        void editTags(NoticeKey key);
-        void connect();
-        byte[] imageData(String profile, String url) throws IOException;
-    }
-
-    private final Activity activity;
-    private final Host host;
+    private final ReaderActivity activity;
     private WebView detailWeb;
 
-    ReaderDetailView(Activity activity, Host host) {
+    ReaderDetailView(ReaderActivity activity) {
         this.activity = activity;
-        this.host = host;
+    }
+
+    void open(NoticeKey key) {
+        final String p = activity.profile;
+        final int token = activity.generation;
+        activity.worker.execute(() -> {
+            try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
+                CachedNotice cached = store.find(key);
+                if (cached != null) activity.ui(token, () -> show(cached));
+            } catch (Exception e) {
+                activity.ui(token, () -> activity.message("无法打开缓存正文。"));
+            }
+        });
     }
 
     void show(CachedNotice cached) {
@@ -71,10 +59,10 @@ final class ReaderDetailView {
     }
 
     void show(CachedNotice cached, CampusNotice displayed) {
-        host.onWillShowDetail();
+        activity.onWillShowDetail();
         final CampusNotice notice = displayed == null ? cached.content : displayed;
-        final String p = host.profile();
-        final int token = host.generation();
+        final String p = activity.profile;
+        final int token = activity.generation;
         final boolean hasBody = displayed != null && !displayed.bodyHtml.trim().isEmpty();
         final boolean[] flags = {cached.read, cached.later};
         final boolean[] opened = {false};
@@ -82,9 +70,9 @@ final class ReaderDetailView {
         LinearLayout root = column();
         root.setBackgroundColor(ReaderUi.SURFACE);
         LinearLayout top = row();
-        top.addView(icon("close", "返回通知列表", v -> host.showList()), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        top.addView(icon("close", "返回通知列表", v -> activity.showList()), new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView sourceName = text(
-                CampusPortalParser.SOURCE.equals(notice.key.source) ? "校内通知" : host.sourceTitle(), 13, MUTED);
+                CampusPortalParser.SOURCE.equals(notice.key.source) ? "校内通知" : activity.sourceTitle, 13, MUTED);
         sourceName.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(sourceName, new LinearLayout.LayoutParams(0, dp(48), 1));
         root.addView(top);
@@ -99,14 +87,14 @@ final class ReaderDetailView {
             opened[0] = true;
             flags[0] = !flags[0];
             updateButtons(unread, later, flags);
-            host.setFlag(notice.key, true, flags[0], null);
+            activity.setFlag(notice.key, true, flags[0], null);
         });
         later.setOnClickListener(v -> {
             flags[1] = !flags[1];
             updateButtons(unread, later, flags);
-            host.setFlag(notice.key, false, flags[1], null);
+            activity.setFlag(notice.key, false, flags[1], null);
         });
-        bar.findViewById(R.id.reader_btn_tag).setOnClickListener(v -> host.editTags(notice.key));
+        bar.findViewById(R.id.reader_btn_tag).setOnClickListener(v -> activity.tagDialogs.editTags(notice.key));
         bar.findViewById(R.id.reader_btn_share).setOnClickListener(v -> shareNotice(notice));
         bar.findViewById(R.id.reader_btn_more).setOnClickListener(v -> showArticleMenu(cached, notice));
         Button summary = bar.findViewById(R.id.reader_btn_summary);
@@ -129,7 +117,7 @@ final class ReaderDetailView {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setDomStorageEnabled(false);
-        settings.setTextZoom(host.preferences().getInt("reader-text-zoom", 100));
+        settings.setTextZoom(activity.preferences.getInt("reader-text-zoom", 100));
         detailWeb.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 openArticleLink(notice, p, url);
@@ -147,7 +135,7 @@ final class ReaderDetailView {
                     return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
                 }
                 try {
-                    byte[] data = host.imageData(p, url);
+                    byte[] data = activity.imageData(p, url);
                     return new WebResourceResponse("image/*", null, new ByteArrayInputStream(data));
                 } catch (Exception e) {
                     return new WebResourceResponse("image/png", null, new ByteArrayInputStream(new byte[0]));
@@ -155,12 +143,12 @@ final class ReaderDetailView {
             }
 
             @Override public void onPageFinished(WebView view, String url) {
-                if (hasBody && !opened[0] && view == detailWeb && token == host.generation()
-                        && p.equals(host.profile())) {
+                if (hasBody && !opened[0] && view == detailWeb && token == activity.generation
+                        && p.equals(activity.profile)) {
                     opened[0] = true;
                     flags[0] = true;
                     updateButtons(unread, later, flags);
-                    host.setFlag(notice.key, true, true, null);
+                    activity.setFlag(notice.key, true, true, null);
                 }
             }
         });
@@ -198,7 +186,7 @@ final class ReaderDetailView {
                 + ".date{font-size:12px;color:#888}.attachments{margin-top:24px;border-top:1px solid #eee}"
                 + "</style></head><body><h1>" + ReaderActivity.escape(notice.title)
                 + "</h1><p class='date'>" + ReaderActivity.date(notice.publishedAtMillis) + " · "
-                + (CampusPortalParser.SOURCE.equals(notice.key.source) ? "校内通知" : ReaderActivity.escape(host.sourceTitle()))
+                + (CampusPortalParser.SOURCE.equals(notice.key.source) ? "校内通知" : ReaderActivity.escape(activity.sourceTitle))
                 + "</p>"
                 + (hasBody ? notice.bodyHtml : "<p>正文已按缓存规则清理。阅读状态、标签和原文地址仍保留。</p>")
                 + attachments + "</body></html>";
@@ -235,7 +223,7 @@ final class ReaderDetailView {
 
     private void openSummary(NoticeKey key) {
         activity.startActivity(new Intent(activity, AiSummaryActivity.class)
-                .putExtra(AiSummaryActivity.EXTRA_PROFILE, host.profile())
+                .putExtra(AiSummaryActivity.EXTRA_PROFILE, activity.profile)
                 .putExtra(AiSummaryActivity.EXTRA_SOURCE, key.source)
                 .putExtra(AiSummaryActivity.EXTRA_STABLE_ID, key.stableId));
     }
@@ -253,7 +241,7 @@ final class ReaderDetailView {
         actions.add(() -> shareNotice(notice));
         if (!notice.imageUrls.isEmpty()) {
             names.add("查看图片（" + notice.imageUrls.size() + "）");
-            actions.add(() -> MediaActions.showImages(activity, host.profile(), notice.imageUrls, 0));
+            actions.add(() -> MediaActions.showImages(activity, activity.profile, notice.imageUrls, 0));
         }
         if (!notice.attachments.isEmpty()) {
             names.add("附件（" + notice.attachments.size() + "）");
@@ -274,7 +262,7 @@ final class ReaderDetailView {
         for (int i = 0; i < names.length; i++) names[i] = notice.attachments.get(i).name;
         new AlertDialog.Builder(activity)
                 .setTitle("附件")
-                .setItems(names, (d, index) -> openArticleLink(notice, host.profile(), notice.attachments.get(index).url))
+                .setItems(names, (d, index) -> openArticleLink(notice, activity.profile, notice.attachments.get(index).url))
                 .setNegativeButton("返回", null)
                 .show();
     }
@@ -297,14 +285,14 @@ final class ReaderDetailView {
         int[] sizes = {90, 100, 110, 125, 140};
         String[] names = {"较小 · 90%", "标准 · 100%", "较大 · 110%", "大 · 125%", "特大 · 140%"};
         int selected = 1;
-        int current = host.preferences().getInt("reader-text-zoom", 100);
+        int current = activity.preferences.getInt("reader-text-zoom", 100);
         for (int i = 0; i < sizes.length; i++) {
             if (current == sizes[i]) selected = i;
         }
         new AlertDialog.Builder(activity)
                 .setTitle("正文字号")
                 .setSingleChoiceItems(names, selected, (dialog, index) -> {
-                    host.preferences().edit().putInt("reader-text-zoom", sizes[index]).apply();
+                    activity.preferences.edit().putInt("reader-text-zoom", sizes[index]).apply();
                     if (detailWeb != null) detailWeb.getSettings().setTextZoom(sizes[index]);
                     dialog.dismiss();
                 })
@@ -314,25 +302,25 @@ final class ReaderDetailView {
 
     private void refetchBody(CachedNotice cached) {
         final WebView requestedPage = detailWeb;
-        final String p = host.profile();
-        final int token = host.generation();
+        final String p = activity.profile;
+        final int token = activity.generation;
         final boolean campus = CampusPortalParser.SOURCE.equals(cached.content.key.source);
-        final SubscriptionManager.Subscription feed = host.subscriptions().find(cached.content.key.source);
+        final SubscriptionManager.Subscription feed = activity.subscriptions.find(cached.content.key.source);
         if (campus && !PortalAccess.isReady(activity)) {
-            host.connect();
+            activity.connect();
             return;
         }
         final ReaderPreferences requestPrefs = new ReaderPreferences(activity);
         final long portalGeneration = requestPrefs.getPortalGeneration();
-        final long foregroundGeneration = host.foregroundRequestGeneration();
-        final BooleanSupplier cancelled = () -> token != host.generation()
-                || foregroundGeneration != host.foregroundRequestGeneration()
+        final long foregroundGeneration = activity.foregroundRequestGeneration;
+        final BooleanSupplier cancelled = () -> token != activity.generation
+                || foregroundGeneration != activity.foregroundRequestGeneration
                 || (campus && portalGeneration != requestPrefs.getPortalGeneration());
         Toast.makeText(activity, "正在重新获取正文…", Toast.LENGTH_SHORT).show();
-        host.network().execute(() -> {
+        activity.network.execute(() -> {
             SyncGate.Lease lease = campus ? SyncGate.tryAcquire(p) : null;
             if (campus && lease == null) {
-                host.ui(token, () -> Toast.makeText(
+                activity.ui(token, () -> Toast.makeText(
                         activity, "正在刷新或认证，请稍后重新获取正文。", Toast.LENGTH_SHORT).show());
                 return;
             }
@@ -344,19 +332,19 @@ final class ReaderDetailView {
                     ReaderHttp.Response response = ReaderHttp.get(
                             cached.content.originalUrl, 5 * 1024 * 1024, true, cancelled);
                     guard.check();
-                    notice = host.parser().parseDetail(response.url, response.status, response.text()).notice;
+                    notice = activity.parser.parseDetail(response.url, response.status, response.text()).notice;
                 } else if (feed != null) {
-                    notice = host.subscriptions().refetchNotice(feed, cached.content.key, cancelled);
+                    notice = activity.subscriptions.refetchNotice(feed, cached.content.key, cancelled);
                 }
                 if (notice == null || !notice.key.equals(cached.content.key)) throw new IOException();
                 guard.check();
                 store.upsert(Collections.singletonList(notice), System.currentTimeMillis());
                 CachedNotice state = store.find(notice.key);
                 CampusNotice body = notice;
-                host.ui(token, () -> {
+                activity.ui(token, () -> {
                     if (cancelled.getAsBoolean()) return;
-                    if (!host.isDetailVisible() || detailWeb != requestedPage) {
-                        if (!host.isDetailVisible()) host.loadCache();
+                    if (!activity.detailVisible || detailWeb != requestedPage) {
+                        if (!activity.detailVisible) activity.loadCache();
                         return;
                     }
                     destroy();
@@ -364,7 +352,7 @@ final class ReaderDetailView {
                 });
             } catch (Exception e) {
                 if (!cancelled.getAsBoolean()) {
-                    host.ui(token, () -> Toast.makeText(
+                    activity.ui(token, () -> Toast.makeText(
                             activity, "正文未能取回；请检查校园/门户登录，或打开原文。阅读状态未更改。", Toast.LENGTH_LONG).show());
                 }
             }

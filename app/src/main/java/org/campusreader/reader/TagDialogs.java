@@ -1,6 +1,5 @@
 package org.campusreader.reader;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.text.InputFilter;
 import android.widget.EditText;
@@ -11,34 +10,19 @@ import org.campusreader.notices.NoticeTag;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
 
 /** Local tag assignment, creation, renaming, and deletion dialogs. */
 final class TagDialogs {
-    interface Host {
-        String profile();
-        int generation();
-        boolean isDetailVisible();
-        ExecutorService worker();
-        void ui(int token, Runnable action);
-        void loadCache();
-        void message(String value);
-        void filterByTag(NoticeTag tag);
-        void onTagDeleted(String tagProfile, long tagId);
-    }
+    private final ReaderActivity activity;
 
-    private final Activity activity;
-    private final Host host;
-
-    TagDialogs(Activity activity, Host host) {
+    TagDialogs(ReaderActivity activity) {
         this.activity = activity;
-        this.host = host;
     }
 
     void editTags(NoticeKey key) {
-        final String p = host.profile();
-        final int token = host.generation();
-        host.worker().execute(() -> {
+        final String p = activity.profile;
+        final int token = activity.generation;
+        activity.worker.execute(() -> {
             try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
                 List<NoticeTag> tags = store.listTags();
                 List<NoticeTag> current = store.tags(key);
@@ -50,28 +34,28 @@ final class TagDialogs {
                     names[i] = tags.get(i).name;
                     checked[i] = selected.contains(tags.get(i).id);
                 }
-                host.ui(token, () -> new AlertDialog.Builder(activity)
+                activity.ui(token, () -> new AlertDialog.Builder(activity)
                         .setTitle("文章标签")
                         .setMultiChoiceItems(names, checked, (d, index, value) -> {
                             if (value) selected.add(tags.get(index).id);
                             else selected.remove(tags.get(index).id);
                         })
-                        .setPositiveButton("保存", (d, w) -> host.worker().execute(() -> {
+                        .setPositiveButton("保存", (d, w) -> activity.worker.execute(() -> {
                             try (CampusNoticeStore db = new CampusNoticeStore(activity, p)) {
                                 db.setTags(key, selected);
-                                host.ui(token, () -> {
+                                activity.ui(token, () -> {
                                     Toast.makeText(activity, "标签已保存", Toast.LENGTH_SHORT).show();
-                                    if (!host.isDetailVisible()) host.loadCache();
+                                    if (!activity.detailVisible) activity.loadCache();
                                 });
                             } catch (Exception e) {
-                                host.ui(token, () -> Toast.makeText(activity, "标签保存失败", Toast.LENGTH_SHORT).show());
+                                activity.ui(token, () -> Toast.makeText(activity, "标签保存失败", Toast.LENGTH_SHORT).show());
                             }
                         }))
                         .setNeutralButton("新建标签", (d, w) -> newTag(key))
                         .setNegativeButton("取消", null)
                         .show());
             } catch (Exception e) {
-                host.ui(token, () -> host.message("无法读取标签"));
+                activity.ui(token, () -> activity.message("无法读取标签"));
             }
         });
     }
@@ -80,8 +64,8 @@ final class TagDialogs {
         EditText name = new EditText(activity);
         name.setHint("标签名称");
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(64)});
-        final String p = host.profile();
-        final int token = host.generation();
+        final String p = activity.profile;
+        final int token = activity.generation;
         AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle("新建本地标签")
                 .setView(name)
@@ -95,39 +79,39 @@ final class TagDialogs {
                 name.setError("请输入名称");
                 return;
             }
-            host.worker().execute(() -> {
+            activity.worker.execute(() -> {
                 try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
                     NoticeTag tag = store.createTag(value);
                     if (attach != null) store.addTag(attach, tag.id);
-                    host.ui(token, () -> {
+                    activity.ui(token, () -> {
                         dialog.dismiss();
                         Toast.makeText(activity, "标签已保存", Toast.LENGTH_SHORT).show();
                         if (attach != null) editTags(attach);
                         else manageTags();
                     });
                 } catch (Exception e) {
-                    host.ui(token, () -> name.setError("名称不合法或保存失败"));
+                    activity.ui(token, () -> name.setError("名称不合法或保存失败"));
                 }
             });
         });
     }
 
     void manageTags() {
-        final String p = host.profile();
-        final int token = host.generation();
-        host.worker().execute(() -> {
+        final String p = activity.profile;
+        final int token = activity.generation;
+        activity.worker.execute(() -> {
             try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
                 List<NoticeTag> tags = store.listTags();
                 String[] names = new String[tags.size()];
                 for (int i = 0; i < names.length; i++) names[i] = tags.get(i).name;
-                host.ui(token, () -> new AlertDialog.Builder(activity)
+                activity.ui(token, () -> new AlertDialog.Builder(activity)
                         .setTitle("管理本地标签")
                         .setItems(names, (d, index) -> tagActions(tags.get(index)))
                         .setPositiveButton("新建标签", (d, w) -> newTag(null))
                         .setNegativeButton("返回", null)
                         .show());
             } catch (Exception e) {
-                host.ui(token, () -> host.message("标签读取失败"));
+                activity.ui(token, () -> activity.message("标签读取失败"));
             }
         });
     }
@@ -137,21 +121,21 @@ final class TagDialogs {
                 .setTitle(tag.name)
                 .setItems(new String[]{"按此标签筛选", "重命名", "删除标签（保留文章）"}, (d, index) -> {
                     if (index == 0) {
-                        host.filterByTag(tag);
+                        activity.listController.filterByTag(tag);
                         return;
                     }
-                    final String p = host.profile();
-                    final int token = host.generation();
+                    final String p = activity.profile;
+                    final int token = activity.generation;
                     if (index == 2) {
-                        host.worker().execute(() -> {
+                        activity.worker.execute(() -> {
                             try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
                                 store.deleteTag(tag.id);
-                                host.ui(token, () -> {
-                                    host.onTagDeleted(p, tag.id);
+                                activity.ui(token, () -> {
+                                    activity.listController.onTagDeleted(p, tag.id);
                                     manageTags();
                                 });
                             } catch (Exception e) {
-                                host.ui(token, () -> host.message("标签删除失败"));
+                                activity.ui(token, () -> activity.message("标签删除失败"));
                             }
                         });
                         return;
@@ -163,15 +147,15 @@ final class TagDialogs {
                             .setView(name)
                             .setPositiveButton("保存", (dialog, w) -> {
                                 String value = name.getText().toString().trim();
-                                host.worker().execute(() -> {
+                                activity.worker.execute(() -> {
                                     try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
                                         store.renameTag(tag.id, value);
-                                        host.ui(token, () -> {
-                                            host.loadCache();
+                                        activity.ui(token, () -> {
+                                            activity.loadCache();
                                             manageTags();
                                         });
                                     } catch (Exception e) {
-                                        host.ui(token, () -> Toast.makeText(
+                                        activity.ui(token, () -> Toast.makeText(
                                                 activity, "名称重复、不合法或保存失败", Toast.LENGTH_LONG).show());
                                     }
                                 });

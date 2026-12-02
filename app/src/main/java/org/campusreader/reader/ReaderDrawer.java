@@ -1,6 +1,5 @@
 package org.campusreader.reader;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.view.Gravity;
 import android.view.View;
@@ -18,7 +17,6 @@ import org.campusreader.notices.NoticeQuery;
 import org.campusreader.notices.NoticeTag;
 import org.campusreader.portal.CampusPortalParser;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
 
 /** Navigation drawer presentation, async badge/tag loading, and connection status controls. */
 final class ReaderDrawer {
@@ -26,41 +24,7 @@ final class ReaderDrawer {
     private static final int INK = ReaderUi.INK;
     private static final int MUTED = ReaderUi.MUTED;
 
-    interface Host {
-        String profile();
-        String source();
-        String sourceTitle();
-        int filter();
-        boolean priorityOnly();
-        boolean isDetailVisible();
-        boolean isBusy();
-        boolean isClearingSession();
-        boolean isPortalVerified();
-        String refreshingProfile();
-        String refreshingSource();
-        int generation();
-        KeywordRules keywordRules();
-        ReaderFilterState libraryFilter();
-        SubscriptionManager subscriptions();
-        String statusText();
-        ExecutorService worker();
-        void ui(int token, Runnable action);
-        void hideKeyboard();
-        void selectSource(String key, String title, int selectedFilter);
-        void selectTag(NoticeTag tag);
-        void showPriority();
-        void openKeywordRules();
-        void showSubscriptionMenu();
-        void manageTags();
-        void portalLogin();
-        void checkCampusPortal();
-        void connect();
-        void refreshNow();
-        void openSettings();
-    }
-
-    private final Activity activity;
-    private final Host host;
+    private final ReaderActivity activity;
     private DrawerLayout nativeDrawer;
     private ScrollView drawerScroll;
     private LinearLayout drawerPanel;
@@ -73,9 +37,8 @@ final class ReaderDrawer {
     private TextView connectionHint;
     private Button portalButton;
 
-    ReaderDrawer(Activity activity, Host host) {
+    ReaderDrawer(ReaderActivity activity) {
         this.activity = activity;
-        this.host = host;
     }
 
     void attach(DrawerLayout drawerLayout, View drawerHost) {
@@ -92,12 +55,12 @@ final class ReaderDrawer {
         populate();
         nativeDrawer.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
             @Override public void onDrawerOpened(View view) {
-                host.hideKeyboard();
+                activity.hideKeyboard();
                 populate();
             }
 
             @Override public void onDrawerSlide(View view, float offset) {
-                if (offset > 0) host.hideKeyboard();
+                if (offset > 0) activity.hideKeyboard();
             }
         });
     }
@@ -115,26 +78,26 @@ final class ReaderDrawer {
     }
 
     void toggle() {
-        if (nativeDrawer != null && !host.isDetailVisible()) {
-            host.hideKeyboard();
+        if (nativeDrawer != null && !activity.detailVisible) {
+            activity.hideKeyboard();
             if (isOpen()) close();
             else nativeDrawer.openDrawer(GravityCompat.START);
         }
     }
 
     void renderStatus() {
-        if (status != null && !host.isDetailVisible()) status.setText(host.statusText());
+        if (status != null && !activity.detailVisible) status.setText(activity.statusText());
     }
 
     void updateConnectionStatus() {
         if (connectionStatus == null) return;
-        String profile = host.profile();
-        boolean checking = host.isBusy()
-                && profile.equals(host.refreshingProfile())
-                && CampusPortalParser.SOURCE.equals(host.refreshingSource());
+        String profile = activity.profile;
+        boolean checking = activity.busy
+                && profile.equals(activity.refreshingProfile)
+                && CampusPortalParser.SOURCE.equals(activity.refreshingSource);
         boolean ready = PortalAccess.isReady(activity);
         connectionStatus.setText(PortalAccess.routeLabel(activity) + " · "
-                + (checking ? "正在同步" : host.isPortalVerified() ? "门户已验证" : "门户待检查"));
+                + (checking ? "正在同步" : activity.portalVerified ? "门户已验证" : "门户待检查"));
         if (connectionHint != null) {
             long last = new ReaderPreferences(activity).getLastSuccessfulMillis(profile);
             connectionHint.setText("校内优先直连，校外按需连接 VPN"
@@ -143,27 +106,27 @@ final class ReaderDrawer {
                             : "\n尚未完成一次同步"));
         }
         if (portalButton != null) {
-            boolean enabled = !host.isBusy() && !host.isClearingSession();
+            boolean enabled = !activity.busy && !activity.clearingSession;
             portalButton.setEnabled(enabled);
             portalButton.setAlpha(enabled ? 1f : .38f);
             portalButton.setText(ready ? "检查并刷新门户" : "登录 / 恢复连接");
             portalButton.setOnClickListener(v -> {
                 close();
-                if (ready) host.checkCampusPortal();
-                else host.connect();
+                if (ready) activity.checkCampusPortal();
+                else activity.connect();
             });
         }
     }
 
     void populate() {
-        if (drawerPanel == null || host.isDetailVisible()) return;
+        if (drawerPanel == null || activity.detailVisible) return;
         final int drawerRequest = ++drawerSequence;
-        final String profile = host.profile();
-        final String source = host.source();
-        final String sourceTitle = host.sourceTitle();
-        final int filter = host.filter();
-        final boolean priorityOnly = host.priorityOnly();
-        final ReaderFilterState libraryFilter = host.libraryFilter();
+        final String profile = activity.profile;
+        final String source = activity.source;
+        final String sourceTitle = activity.sourceTitle;
+        final int filter = activity.filter;
+        final boolean priorityOnly = activity.priorityOnly;
+        final ReaderFilterState libraryFilter = activity.libraryFilter;
 
         drawerPanel.removeAllViews();
         View header = activity.getLayoutInflater().inflate(R.layout.reader_list_header, drawerPanel, false);
@@ -176,11 +139,11 @@ final class ReaderDrawer {
         allCount = item(drawerPanel, "book", "全部校内通知",
                 CampusPortalParser.SOURCE.equals(source) && filter == 0 && !priorityOnly
                         && libraryFilter.tags.isEmpty() && sourceTitle.equals("全部校内通知"),
-                () -> host.selectSource(CampusPortalParser.SOURCE, "全部校内通知", 0));
+                () -> activity.listController.selectSource(CampusPortalParser.SOURCE, "全部校内通知", 0));
         laterCount = item(drawerPanel, "star", "稍后读", filter == 2 && !priorityOnly,
-                () -> host.selectSource(CampusPortalParser.SOURCE, "稍后读", 2));
-        priorityCount = item(drawerPanel, "eye", "重点关注", priorityOnly, host::showPriority);
-        item(drawerPanel, "settings", "关键词规则", false, host::openKeywordRules);
+                () -> activity.listController.selectSource(CampusPortalParser.SOURCE, "稍后读", 2));
+        priorityCount = item(drawerPanel, "eye", "重点关注", priorityOnly, activity.listController::showPriority);
+        item(drawerPanel, "settings", "关键词规则", false, activity::openKeywordRules);
         item(drawerPanel, "refresh", "刷新与提醒记录", false,
                 () -> activity.startActivity(new Intent(activity, NotificationHistoryActivity.class)
                         .putExtra(NotificationHistoryActivity.EXTRA_PROFILE, profile)));
@@ -195,17 +158,17 @@ final class ReaderDrawer {
         item(drawerPanel, "feed", "校内通知",
                 CampusPortalParser.SOURCE.equals(source) && filter != 2 && !priorityOnly
                         && libraryFilter.tags.isEmpty() && !sourceTitle.equals("全部校内通知"),
-                () -> host.selectSource(CampusPortalParser.SOURCE, "校内通知", 0));
-        for (SubscriptionManager.Subscription subItem : host.subscriptions().list()) {
+                () -> activity.listController.selectSource(CampusPortalParser.SOURCE, "校内通知", 0));
+        for (SubscriptionManager.Subscription subItem : activity.subscriptions.list()) {
             item(drawerPanel, "feed", subItem.title, RssParser.source(subItem.url).equals(source),
-                    () -> host.selectSource(RssParser.source(subItem.url), subItem.title, 0));
+                    () -> activity.listController.selectSource(RssParser.source(subItem.url), subItem.title, 0));
         }
-        item(drawerPanel, "link", "添加 / 管理订阅", false, host::showSubscriptionMenu);
+        item(drawerPanel, "link", "添加 / 管理订阅", false, activity.subscriptions::showMenu);
 
         section(drawerPanel, "标签");
         LinearLayout tagsPanel = column();
         drawerPanel.addView(tagsPanel);
-        item(drawerPanel, "tag", "管理标签", false, host::manageTags);
+        item(drawerPanel, "tag", "管理标签", false, activity.tagDialogs::manageTags);
 
         section(drawerPanel, "校园访问");
         connectionStatus = text("", 12, MUTED);
@@ -225,13 +188,13 @@ final class ReaderDrawer {
                         .putExtra(LoginActivity.EXTRA_MANAGE, true)));
         portalButton = button("检查 / 登录信息门户", v -> {
             close();
-            host.portalLogin();
+            activity.portalLogin();
         });
         portalButton.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         portalButton.setPadding(dp(56), 0, dp(16), 0);
         drawerPanel.addView(portalButton, new LinearLayout.LayoutParams(-1, dp(48)));
-        item(drawerPanel, "refresh", "刷新通知", false, host::refreshNow);
-        status = text(host.statusText(), 12, MUTED);
+        item(drawerPanel, "refresh", "刷新通知", false, () -> activity.refresh(false));
+        status = text(activity.statusText(), 12, MUTED);
         status.setPadding(dp(16), dp(4), dp(16), dp(12));
         drawerPanel.addView(status);
 
@@ -243,14 +206,14 @@ final class ReaderDrawer {
         ((TextView) settingsRow.findViewById(R.id.reader_text_settings)).setText("设置");
         settingsRow.findViewById(R.id.reader_ll_settings).setOnClickListener(v -> {
             close();
-            host.openSettings();
+            activity.openSettings();
         });
         drawerPanel.addView(settingsRow);
 
-        final int token = host.generation();
+        final int token = activity.generation;
         final LinearLayout current = drawerPanel;
-        final KeywordRules rules = host.keywordRules();
-        host.worker().execute(() -> {
+        final KeywordRules rules = activity.keywordRules;
+        activity.worker.execute(() -> {
             try (CampusNoticeStore store = new CampusNoticeStore(activity, profile)) {
                 List<NoticeTag> tags = store.listTags();
                 long unread = store.count(rules.apply(
@@ -258,14 +221,14 @@ final class ReaderDrawer {
                 long saved = store.count(rules.apply(
                         NoticeQuery.builder(CampusPortalParser.SOURCE).laterOnly(true), false).build());
                 long focused = focusedCount(store, rules, profile);
-                host.ui(token, () -> {
-                    if (drawerPanel != current || host.isDetailVisible() || drawerRequest != drawerSequence) return;
+                activity.ui(token, () -> {
+                    if (drawerPanel != current || activity.detailVisible || drawerRequest != drawerSequence) return;
                     allCount.setText(unread == 0 ? "" : Long.toString(unread));
                     laterCount.setText(saved == 0 ? "" : Long.toString(saved));
                     priorityCount.setText(focused == 0 ? "" : Long.toString(focused));
                     for (NoticeTag tag : tags) {
-                        item(tagsPanel, "tag", tag.name, host.libraryFilter().tags.contains(tag.id),
-                                () -> host.selectTag(tag));
+                        item(tagsPanel, "tag", tag.name, activity.libraryFilter.tags.contains(tag.id),
+                                () -> activity.listController.selectTag(tag));
                     }
                 });
             } catch (Exception ignored) {}

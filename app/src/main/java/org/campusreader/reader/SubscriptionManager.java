@@ -1,9 +1,7 @@
 package org.campusreader.reader;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.widget.EditText;
 import android.widget.Toast;
 import org.campusreader.notices.CampusNotice;
@@ -16,7 +14,6 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
 import java.util.function.BooleanSupplier;
 
 /** Local RSS/Atom subscription storage, management dialogs, and feed fetching. */
@@ -31,24 +28,11 @@ final class SubscriptionManager {
         }
     }
 
-    interface Host {
-        SharedPreferences preferences();
-        String profile();
-        int generation();
-        ExecutorService network();
-        void ui(int token, Runnable action);
-        void selectSource(String key, String title, int selectedFilter);
-        void onSubscriptionAdded(String sourceKey, String title);
-        void onSubscriptionRemoved(String sourceKey);
-    }
-
-    private final Activity activity;
-    private final Host host;
+    private final ReaderActivity activity;
     private final List<Subscription> subscriptions = new ArrayList<>();
 
-    SubscriptionManager(Activity activity, Host host) {
+    SubscriptionManager(ReaderActivity activity) {
         this.activity = activity;
-        this.host = host;
     }
 
     List<Subscription> list() {
@@ -65,7 +49,7 @@ final class SubscriptionManager {
     void load() {
         subscriptions.clear();
         try {
-            JSONArray a = new JSONArray(host.preferences().getString("subscriptions", "[]"));
+            JSONArray a = new JSONArray(activity.preferences.getString("subscriptions", "[]"));
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 subscriptions.add(new Subscription(o.getString("url"), o.getString("title")));
@@ -82,7 +66,7 @@ final class SubscriptionManager {
                 o.put("title", s.title);
                 a.put(o);
             }
-            host.preferences().edit().putString("subscriptions", a.toString()).apply();
+            activity.preferences.edit().putString("subscriptions", a.toString()).apply();
         } catch (JSONException e) {
             Toast.makeText(activity, "订阅保存失败", Toast.LENGTH_LONG).show();
         }
@@ -98,7 +82,7 @@ final class SubscriptionManager {
                 .setItems(names.toArray(new String[0]), (d, index) -> {
                     if (index < subscriptions.size()) {
                         Subscription s = subscriptions.get(index);
-                        host.selectSource(RssParser.source(s.url), s.title, 0);
+                        activity.listController.selectSource(RssParser.source(s.url), s.title, 0);
                     } else if (index == subscriptions.size()) {
                         addSubscription();
                     } else {
@@ -130,9 +114,9 @@ final class SubscriptionManager {
                 return;
             }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-            final String p = host.profile();
-            final int token = host.generation();
-            host.network().execute(() -> {
+            final String p = activity.profile;
+            final int token = activity.generation;
+            activity.network.execute(() -> {
                 try {
                     ReaderHttp.Response response = ReaderHttp.get(url, 5 * 1024 * 1024, false);
                     if (response.status != 200) throw new IOException();
@@ -140,15 +124,15 @@ final class SubscriptionManager {
                     try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
                         store.upsert(feed.items, System.currentTimeMillis());
                     }
-                    host.ui(token, () -> {
+                    activity.ui(token, () -> {
                         Subscription found = find(RssParser.source(url));
                         if (found == null) subscriptions.add(new Subscription(url, feed.title));
                         save();
                         dialog.dismiss();
-                        host.onSubscriptionAdded(RssParser.source(url), feed.title);
+                        activity.onSubscriptionAdded(RssParser.source(url), feed.title);
                     });
                 } catch (Exception e) {
-                    host.ui(token, () -> {
+                    activity.ui(token, () -> {
                         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
                         input.setError("无法读取有效 RSS / Atom，请检查地址与网络");
                     });
@@ -169,7 +153,7 @@ final class SubscriptionManager {
                 .setItems(names, (d, index) -> {
                     Subscription removed = subscriptions.remove(index);
                     save();
-                    host.onSubscriptionRemoved(RssParser.source(removed.url));
+                    activity.onSubscriptionRemoved(RssParser.source(removed.url));
                 })
                 .show();
     }
