@@ -87,7 +87,7 @@ public final class ReaderSettingsActivity extends Activity {
         action(about,"自愿填写体验问卷","仅在本机填写，可预览后自行分享",()->startActivity(new android.content.Intent(this,SurveyActivity.class).putExtra(SurveyActivity.EXTRA_PROFILE,profile)),false);
         showCategories();
         worker.execute(()->{
-            try(CampusNoticeStore store=new CampusNoticeStore(this,profile)){
+            try{CampusNoticeStore store=CampusNoticeStore.forProfile(this,profile);
                 RetentionPolicy policy=store.getRetentionPolicy();
                 runOnUiThread(()->{if(isDestroyed())return;entries.setSelection(index(counts,policy.maxCachedEntries));body.setSelection(index(bodyLimits,policy.maxBodyBytes));age.setSelection(index(ages,policy.readRetentionMillis));policyLoaded=true;updateDone();});
             }catch(RuntimeException failed){runOnUiThread(()->{if(!isDestroyed())Toast.makeText(this,"读取当前账号设置失败，请返回后重试",Toast.LENGTH_LONG).show();});}
@@ -122,11 +122,11 @@ public final class ReaderSettingsActivity extends Activity {
         prefs.setMaxCachedEntries(policy.maxCachedEntries);prefs.setMaxBodyBytes(policy.maxBodyBytes);prefs.setReadRetentionMs(policy.readRetentionMillis);prefs.setImageCacheLimitBytes(imageLimits[pictures.getSelectedItemPosition()]);
         getSharedPreferences("reader-local",MODE_PRIVATE).edit().putInt("reader-text-zoom",zooms[textSize.getSelectedItemPosition()]).apply();
         ReaderNotifications.initialize(this);if(!prefs.isNotificationsEnabled())ReaderNotifications.clearAll(this);boolean scheduled=RefreshScheduler.schedule(this);
-        worker.execute(()->{try{try(CampusNoticeStore store=new CampusNoticeStore(this,profile)){store.setRetentionPolicy(policy);}ImageCacheMaintenance.prune(this,profile);updateUsage();runOnUiThread(()->{if(isDestroyed())return;saving=false;showCategories();Toast.makeText(this,scheduled||!prefs.isBackgroundEnabled()?"设置已保存":"设置已保存，但系统未接受后台任务；请检查后台设置",Toast.LENGTH_LONG).show();});}catch(RuntimeException error){runOnUiThread(()->{if(isDestroyed())return;saving=false;updateDone();Toast.makeText(this,"缓存设置保存失败，请重试",Toast.LENGTH_LONG).show();});}});
+        worker.execute(()->{try{CampusNoticeStore.forProfile(this,profile).setRetentionPolicy(policy);ImageCacheMaintenance.prune(this,profile);updateUsage();runOnUiThread(()->{if(isDestroyed())return;saving=false;showCategories();Toast.makeText(this,scheduled||!prefs.isBackgroundEnabled()?"设置已保存":"设置已保存，但系统未接受后台任务；请检查后台设置",Toast.LENGTH_LONG).show();});}catch(RuntimeException error){runOnUiThread(()->{if(isDestroyed())return;saving=false;updateDone();Toast.makeText(this,"缓存设置保存失败，请重试",Toast.LENGTH_LONG).show();});}});
     }
-    private void clean(boolean all){worker.execute(()->{int count;try(CampusNoticeStore store=new CampusNoticeStore(this,profile)){count=all?store.clearBodies():store.clearReadBodies();}ImageCacheMaintenance.prune(this,profile);updateUsage();int cleared=count;runOnUiThread(()->Toast.makeText(this,"已清理 "+cleared+" 篇正文，阅读状态和标签保留",Toast.LENGTH_LONG).show());});}
+    private void clean(boolean all){worker.execute(()->{CampusNoticeStore store=CampusNoticeStore.forProfile(this,profile);int count=all?store.clearBodies():store.clearReadBodies();ImageCacheMaintenance.prune(this,profile);updateUsage();int cleared=count;runOnUiThread(()->Toast.makeText(this,"已清理 "+cleared+" 篇正文，阅读状态和标签保留",Toast.LENGTH_LONG).show());});}
     private void updateUsage(){
-        try(CampusNoticeStore store=new CampusNoticeStore(this,profile)){
+        try{CampusNoticeStore store=CampusNoticeStore.forProfile(this,profile);
             CacheStats s=store.stats();long success=prefs.getLastSuccessfulMillis(profile);String value="完整正文   "+s.cachedBodies+" 篇，"+mb(s.bodyBytes)+" MiB\n阅读图片   "+mb(ImageCacheMaintenance.size(this,profile))+" MiB\n轻量历史   "+s.totalEntries+" 条（含已清正文的记录）\n通知权限   "+(ReaderNotifications.canPost(this)?"已允许":"未允许，请打开系统通知权限")+"\n电池限制   "+batteryState()+"\n后台间隔   "+prefs.getIntervalMinutes()+" 分钟（系统择机执行）\n最近成功   "+(success==0?"尚无完整成功记录":android.text.format.DateFormat.format("MM-dd HH:mm",success))+"\n最近尝试   "+(prefs.getLastAttemptMillis(profile)==0?"尚未执行":android.text.format.DateFormat.format("MM-dd HH:mm",prefs.getLastAttemptMillis(profile))+"  "+resultText(prefs.getLastResult(profile)));
             runOnUiThread(()->{if(!isDestroyed())usage.setText(value);});
         }catch(RuntimeException error){runOnUiThread(()->{if(!isDestroyed())usage.setText("暂时无法读取缓存用量，请返回后重试。");});}

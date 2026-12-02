@@ -61,7 +61,7 @@ public final class AiSettingsActivity extends Activity {
         });
         ReaderUi.actionButton(page,"清空当前账号的摘要缓存",()->new AlertDialog.Builder(this).setTitle("清空摘要缓存？").setMessage("清理摘要和任务状态，保留通知及阅读状态。自动摘要开启时，后续浏览会重新生成，可能再次计费。")
                 .setPositiveButton("清空",(d,w)->worker.execute(()->{
-                    try{int count;synchronized(AiSettings.LOCK){if(!AiProfile.owns(this,profile))return;settings.invalidateRequests();AiAutoSummaries.cancelAndClear(this,profile);try(CampusNoticeStore store=new CampusNoticeStore(this,profile)){count=Math.max(store.clearSummaries(),AiCoreCache.clear(store));}}
+                    try{int count;synchronized(AiSettings.LOCK){if(!AiProfile.owns(this,profile))return;settings.invalidateRequests();AiAutoSummaries.cancelAndClear(this,profile);CampusNoticeStore store=CampusNoticeStore.forProfile(this,profile);count=Math.max(store.clearSummaries(),AiCoreCache.clear(store));}
                         runOnUiThread(()->{if(!isDestroyed()&&AiProfile.owns(this,profile))status.setText("已清理 "+count+" 条摘要。");});}
                     catch(RuntimeException failure){runOnUiThread(()->{if(!isDestroyed())status.setText("摘要缓存未能清理，请重试。");});}
                 })).setNegativeButton("取消",null).show());

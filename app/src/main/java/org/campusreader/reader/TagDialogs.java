@@ -23,7 +23,8 @@ final class TagDialogs {
         final String p = activity.profile;
         final int token = activity.generation;
         activity.worker.execute(() -> {
-            try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
+            try {
+                CampusNoticeStore store = CampusNoticeStore.forProfile(activity, p);
                 List<NoticeTag> tags = store.listTags();
                 List<NoticeTag> current = store.tags(key);
                 Set<Long> selected = new LinkedHashSet<>();
@@ -41,7 +42,8 @@ final class TagDialogs {
                             else selected.remove(tags.get(index).id);
                         })
                         .setPositiveButton("保存", (d, w) -> activity.worker.execute(() -> {
-                            try (CampusNoticeStore db = new CampusNoticeStore(activity, p)) {
+                            try {
+                                CampusNoticeStore db = CampusNoticeStore.forProfile(activity, p);
                                 db.setTags(key, selected);
                                 activity.ui(token, () -> {
                                     Toast.makeText(activity, "标签已保存", Toast.LENGTH_SHORT).show();
@@ -80,7 +82,8 @@ final class TagDialogs {
                 return;
             }
             activity.worker.execute(() -> {
-                try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
+                try {
+                    CampusNoticeStore store = CampusNoticeStore.forProfile(activity, p);
                     NoticeTag tag = store.createTag(value);
                     if (attach != null) store.addTag(attach, tag.id);
                     activity.ui(token, () -> {
@@ -100,7 +103,8 @@ final class TagDialogs {
         final String p = activity.profile;
         final int token = activity.generation;
         activity.worker.execute(() -> {
-            try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
+            try {
+                CampusNoticeStore store = CampusNoticeStore.forProfile(activity, p);
                 List<NoticeTag> tags = store.listTags();
                 String[] names = new String[tags.size()];
                 for (int i = 0; i < names.length; i++) names[i] = tags.get(i).name;
@@ -128,7 +132,8 @@ final class TagDialogs {
                     final int token = activity.generation;
                     if (index == 2) {
                         activity.worker.execute(() -> {
-                            try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
+                            try {
+                                CampusNoticeStore store = CampusNoticeStore.forProfile(activity, p);
                                 store.deleteTag(tag.id);
                                 activity.ui(token, () -> {
                                     activity.listController.onTagDeleted(p, tag.id);
@@ -148,7 +153,8 @@ final class TagDialogs {
                             .setPositiveButton("保存", (dialog, w) -> {
                                 String value = name.getText().toString().trim();
                                 activity.worker.execute(() -> {
-                                    try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
+                                    try {
+                                        CampusNoticeStore store = CampusNoticeStore.forProfile(activity, p);
                                         store.renameTag(tag.id, value);
                                         activity.ui(token, () -> {
                                             activity.loadCache();

@@ -17,7 +17,7 @@ final class AiCoreCache {
         }
     }
     static boolean save(CampusNoticeStore store,NoticeKey key,SummaryInput input,AiSettings.Config config,AiBriefSummary summary,long at)throws JSONException{
-        SQLiteDatabase db=store.getWritableDatabase();db.beginTransaction();try{
+        SQLiteDatabase db=store.getWritableDatabase();db.beginTransactionNonExclusive();try{
             SummaryInput current=store.summaryInput(key);if(current==null||current.cacheGeneration!=input.cacheGeneration||!current.contentHash.equals(input.contentHash))return false;
             JSONObject raw=new JSONObject(summary.json);raw.put("policy_links",new JSONArray());
             AiEvidence.Snapshot context=AiAutoSummaries.context(current,new PolicyLibrary.Snapshot(0,java.util.Collections.emptyList()),false);

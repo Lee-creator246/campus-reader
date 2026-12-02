@@ -2,12 +2,15 @@ package org.campusreader.reader;
 
 import android.app.Application;
 import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteDatabaseLockedException;
 import android.database.sqlite.SQLiteException;
+import org.campusreader.notices.CachedNotice;
 import org.campusreader.notices.CampusNotice;
 import org.campusreader.notices.CampusNoticeStore;
 import org.campusreader.notices.NoticeKey;
 import org.campusreader.notices.NoticeQuery;
+import org.campusreader.notices.NoticeTag;
 import org.campusreader.notices.RetentionPolicy;
 import org.junit.After;
 import org.junit.Before;
@@ -27,11 +30,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.*;
 
 /**
- * Multi-threaded stress test probing concurrent separate CampusNoticeStore connections.
- * Each worker thread opens its own CampusNoticeStore instance per operation to mirror current app usage.
+ * Multi-threaded stress and isolation tests for the per-account shared WAL CampusNoticeStore.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, application = Application.class, manifest = Config.NONE)
@@ -58,10 +61,9 @@ public class CampusNoticeStoreConcurrencyTest {
                     Collections.emptyList(),
                     Collections.emptyList()));
         }
-        try (CampusNoticeStore init = new CampusNoticeStore(context, profile)) {
-            init.setRetentionPolicy(new RetentionPolicy(500, 20L << 20, -1));
-            init.upsert(seed, now);
-        }
+        CampusNoticeStore init = CampusNoticeStore.forProfile(context, profile);
+        init.setRetentionPolicy(new RetentionPolicy(500, 20L << 20, -1));
+        init.upsert(seed, now);
     }
 
     @After public void teardown() {
@@ -108,15 +110,11 @@ public class CampusNoticeStoreConcurrencyTest {
     }
 
     private StressReport runConcurrentStress(
-            int writerThreads, int readerThreads, int iterationsPerThread, int batchSize, boolean disableWal)
+            int writerThreads, int readerThreads, int iterationsPerThread, int batchSize)
             throws Exception {
-        String journalMode;
-        String busyTimeout;
-        try (CampusNoticeStore probe = new CampusNoticeStore(context, profile)) {
-            if (disableWal) probe.setWriteAheadLoggingEnabled(false);
-            journalMode = pragma(probe, "PRAGMA journal_mode");
-            busyTimeout = pragma(probe, "PRAGMA busy_timeout");
-        }
+        CampusNoticeStore probe = CampusNoticeStore.forProfile(context, profile);
+        String journalMode = pragma(probe, "PRAGMA journal_mode");
+        String busyTimeout = pragma(probe, "PRAGMA busy_timeout");
 
         int totalThreads = writerThreads + readerThreads;
         ExecutorService pool = Executors.newFixedThreadPool(totalThreads);
@@ -140,8 +138,8 @@ public class CampusNoticeStoreConcurrencyTest {
                     return;
                 }
                 for (int i = 0; i < iterationsPerThread; i++) {
-                    try (CampusNoticeStore store = new CampusNoticeStore(context, profile)) {
-                        if (disableWal) store.setWriteAheadLoggingEnabled(false);
+                    try {
+                        CampusNoticeStore store = CampusNoticeStore.forProfile(context, profile);
                         if (writer) {
                             if (i % 3 == 0) {
                                 long now = System.currentTimeMillis();
@@ -213,96 +211,139 @@ public class CampusNoticeStoreConcurrencyTest {
         }
     }
 
-    @Test public void concurrentSeparateConnectionsReadAndWriteStressProbe() throws Exception {
-        StressReport report = runConcurrentStress(4, 4, 25, 10, false);
-        System.out.println("CONCURRENCY_PROBE_DEFAULT journal_mode=" + report.journalMode
-                + " busy_timeout=" + report.busyTimeout
-                + " threads=" + report.threads
-                + " totalOps=" + report.totalOps
-                + " succeeded=" + report.succeeded
-                + " lockErrors=" + report.lockErrors
-                + " otherErrors=" + report.otherErrors);
-        for (String sample : report.sampleErrors) {
-            System.out.println("  SAMPLE_ERROR: " + sample);
-        }
-        assertEquals(report.totalOps, report.succeeded + report.lockErrors + report.otherErrors);
-        assertEquals("Unexpected non-lock errors: " + report.sampleErrors, 0, report.otherErrors);
-        assertTrue("At least some operations should complete", report.succeeded > 0);
-        try (CampusNoticeStore verify = new CampusNoticeStore(context, profile)) {
-            assertTrue(verify.count(NoticeQuery.builder("campus").build()) >= seedKeys.size());
-        }
+    @Test public void concurrentSharedStoreReadAndWriteStress() throws Exception {
+        StressReport report = runConcurrentStress(4, 4, 25, 10);
+        assertEquals("wal", report.journalMode.toLowerCase(Locale.ROOT));
+        assertEquals("Lock errors occurred: " + report.sampleErrors, 0, report.lockErrors);
+        assertEquals("Unexpected errors: " + report.sampleErrors, 0, report.otherErrors);
+        assertEquals(report.totalOps, report.succeeded);
+        CampusNoticeStore verify = CampusNoticeStore.forProfile(context, profile);
+        assertTrue(verify.count(NoticeQuery.builder("campus").build()) >= seedKeys.size());
     }
 
-    @Test public void concurrentSeparateConnectionsNonWalStressProbe() throws Exception {
-        // Mirror Android API 23-27 rollback journal mode (setWriteAheadLoggingEnabled(false)).
-        StressReport report = runConcurrentStress(4, 4, 20, 15, true);
-        System.out.println("CONCURRENCY_PROBE_NON_WAL journal_mode=" + report.journalMode
-                + " busy_timeout=" + report.busyTimeout
-                + " threads=" + report.threads
-                + " totalOps=" + report.totalOps
-                + " succeeded=" + report.succeeded
-                + " lockErrors=" + report.lockErrors
-                + " otherErrors=" + report.otherErrors);
-        for (String sample : report.sampleErrors) {
-            System.out.println("  SAMPLE_ERROR: " + sample);
-        }
-        assertEquals(report.totalOps, report.succeeded + report.lockErrors + report.otherErrors);
-        assertEquals("Unexpected non-lock errors: " + report.sampleErrors, 0, report.otherErrors);
-        assertTrue("At least some operations should complete", report.succeeded > 0);
+    @Test public void concurrentSharedStoreHeavyWriteContentionStress() throws Exception {
+        StressReport report = runConcurrentStress(8, 4, 20, 20);
+        assertEquals("wal", report.journalMode.toLowerCase(Locale.ROOT));
+        assertEquals("Lock errors occurred: " + report.sampleErrors, 0, report.lockErrors);
+        assertEquals("Unexpected errors: " + report.sampleErrors, 0, report.otherErrors);
+        assertEquals(report.totalOps, report.succeeded);
     }
 
-    @Test public void concurrentSeparateConnectionsHeavyWriteContentionProbe() throws Exception {
-        StressReport report = runConcurrentStress(8, 4, 20, 20, false);
-        System.out.println("CONCURRENCY_PROBE_HEAVY_API28 journal_mode=" + report.journalMode
-                + " busy_timeout=" + report.busyTimeout
-                + " threads=" + report.threads
-                + " totalOps=" + report.totalOps
-                + " succeeded=" + report.succeeded
-                + " lockErrors=" + report.lockErrors
-                + " otherErrors=" + report.otherErrors);
-        for (String sample : report.sampleErrors) {
-            System.out.println("  SAMPLE_ERROR: " + sample);
-        }
-        assertEquals(report.totalOps, report.succeeded + report.lockErrors + report.otherErrors);
-        assertEquals("Unexpected non-lock errors: " + report.sampleErrors, 0, report.otherErrors);
-        assertTrue("At least some operations should complete", report.succeeded > 0);
-    }
-
-    @Test public void sustainedWriteTransactionVsSecondSeparateConnectionProbe() throws Exception {
-        // Hold a write transaction for 3.2s (> SQLite's 2.5s busy_timeout) on Connection A
-        // while Connection B (a separate CampusNoticeStore) attempts a concurrent write.
+    @Test public void sustainedWriteTransactionQueuesWritersAndAllowsConcurrentWalReaders() throws Exception {
+        // Hold a write transaction for 3.2s (> SQLite's 2.5s busy_timeout) on the shared store.
+        // Before T-017, a second separate connection threw SQLiteDatabaseLockedException at ~2.7s.
+        // With a shared per-account instance + WAL, concurrent reads succeed immediately and
+        // concurrent writes queue cleanly on the connection pool with zero lock errors.
         CountDownLatch txOpen = new CountDownLatch(1);
-        ExecutorService exec = Executors.newSingleThreadExecutor();
+        ExecutorService exec = Executors.newFixedThreadPool(2);
         Future<?> holder = exec.submit(() -> {
-            try (CampusNoticeStore a = new CampusNoticeStore(context, profile)) {
-                android.database.sqlite.SQLiteDatabase db = a.getWritableDatabase();
-                db.beginTransaction();
-                try {
-                    txOpen.countDown();
-                    Thread.sleep(3200L);
-                    db.setTransactionSuccessful();
-                } finally {
-                    db.endTransaction();
-                }
+            CampusNoticeStore a = CampusNoticeStore.forProfile(context, profile);
+            SQLiteDatabase db = a.getWritableDatabase();
+            db.beginTransactionNonExclusive();
+            try {
+                txOpen.countDown();
+                Thread.sleep(3200L);
+                db.setTransactionSuccessful();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+            } finally {
+                db.endTransaction();
             }
         });
         assertTrue(txOpen.await(5, TimeUnit.SECONDS));
-        boolean sawLockError = false;
-        long elapsedMs;
-        long t0 = System.nanoTime();
-        try (CampusNoticeStore b = new CampusNoticeStore(context, profile)) {
-            b.setRead(seedKeys.get(0), true);
-        } catch (Throwable error) {
-            sawLockError = isLockError(error);
-            System.out.println("HELD_TX_SECOND_CONN_ERROR: " + error.getClass().getSimpleName() + ": " + error.getMessage());
-            assertTrue("Expected SQLite lock error, got: " + error, sawLockError);
-        } finally {
-            elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
-        }
+
+        AtomicReference<Long> readCount = new AtomicReference<>();
+        Future<Long> concurrentReader = exec.submit(() -> {
+            long tRead0 = System.nanoTime();
+            long count = CampusNoticeStore.forProfile(context, profile)
+                    .count(NoticeQuery.builder("campus").build());
+            readCount.set(count);
+            return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - tRead0);
+        });
+
+        long readerElapsedMs = concurrentReader.get(5, TimeUnit.SECONDS);
+        assertEquals(Long.valueOf(seedKeys.size()), readCount.get());
+        assertTrue("WAL reader should not wait behind 3.2s writer, took " + readerElapsedMs + "ms",
+                readerElapsedMs < 2000L);
+
+        CampusNoticeStore b = CampusNoticeStore.forProfile(context, profile);
+        assertSame(CampusNoticeStore.forProfile(context, profile), b);
+        boolean changed = b.setRead(seedKeys.get(0), true);
         holder.get(10, TimeUnit.SECONDS);
         exec.shutdown();
-        System.out.println("CONCURRENCY_PROBE_HELD_TX sawLockError=" + sawLockError + " elapsedMs=" + elapsedMs);
+        assertTrue(exec.awaitTermination(5, TimeUnit.SECONDS));
+        assertTrue(changed);
+        assertTrue(b.find(seedKeys.get(0)).read);
+    }
+
+    @Test public void sharedStoreReusesInstanceEnforcesWalAndIgnoresCallerClose() throws Exception {
+        CampusNoticeStore first = CampusNoticeStore.forProfile(context, profile);
+        CampusNoticeStore second = CampusNoticeStore.forProfile(context, profile);
+        assertSame(first, second);
+        assertEquals("wal", pragma(first, "PRAGMA journal_mode").toLowerCase(Locale.ROOT));
+
+        // Caller close() must be a safe no-op so one caller cannot close a shared store under other threads.
+        first.close();
+        assertTrue(second.setRead(seedKeys.get(1), true));
+        assertTrue(first.find(seedKeys.get(1)).read);
+
+        try {
+            first.setWriteAheadLoggingEnabled(false);
+            fail("Disabling WAL on shared CampusNoticeStore must be rejected");
+        } catch (UnsupportedOperationException expected) {}
+
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        List<Future<CampusNoticeStore>> futures = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            futures.add(pool.submit(() -> CampusNoticeStore.forProfile(context, profile)));
+        }
+        for (Future<CampusNoticeStore> future : futures) {
+            assertSame(first, future.get(5, TimeUnit.SECONDS));
+        }
+        pool.shutdown();
+        assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS));
+    }
+
+    @Test public void switchingAccountsUsesDistinctStoresAndNeverLeaksCachedNotices() {
+        String profileA = "campus:" + String.join("", Collections.nCopies(64, "a"));
+        String profileB = "campus:" + String.join("", Collections.nCopies(64, "b"));
+        NoticeKey keyA = CampusNoticeStore.summaryKey("campus", "only-in-a");
+        NoticeKey keyB = CampusNoticeStore.summaryKey("campus", "only-in-b");
+
+        CampusNoticeStore storeA = CampusNoticeStore.forProfile(context, profileA);
+        storeA.upsert(Collections.singletonList(new CampusNotice(
+                keyA, "账号A专属通知", 1000L, "<p>账号A缓存正文</p>",
+                "http://portal.example.org/a", Collections.emptyList(), Collections.emptyList())), 1000L);
+        storeA.setLater(keyA, true);
+        NoticeTag tagA = storeA.createTag("账号A标签");
+        storeA.addTag(keyA, tagA.id);
+
+        // Switch to account B: must receive a distinct store with zero rows/tags from account A.
+        CampusNoticeStore storeB = CampusNoticeStore.forProfile(context, profileB);
+        assertNotSame(storeA, storeB);
+        assertEquals("wal", pragma(storeB, "PRAGMA journal_mode").toLowerCase(Locale.ROOT));
+        assertEquals(0, storeB.count(NoticeQuery.builder(null).build()));
+        assertNull(storeB.find(keyA));
+        assertTrue(storeB.listTags().isEmpty());
+
+        storeB.upsert(Collections.singletonList(new CampusNotice(
+                keyB, "账号B专属通知", 2000L, "<p>账号B缓存正文</p>",
+                "http://portal.example.org/b", Collections.emptyList(), Collections.emptyList())), 2000L);
+
+        // Switch back to account A: must still see only account A's data, never account B's.
+        CampusNoticeStore storeAAgain = CampusNoticeStore.forProfile(context, profileA);
+        assertSame(storeA, storeAAgain);
+        assertNull(storeAAgain.find(keyB));
+        CachedNotice cachedA = storeAAgain.find(keyA);
+        assertNotNull(cachedA);
+        assertEquals("账号A专属通知", cachedA.content.title);
+        assertTrue(cachedA.later);
+        assertEquals(1, cachedA.tags.size());
+        assertEquals("账号A标签", cachedA.tags.get(0).name);
+
+        // Closing account A explicitly must not affect account B's live shared store.
+        CampusNoticeStore.closeFor(context, profileA);
+        assertNotNull(storeB.find(keyB));
+        assertEquals("账号B专属通知", storeB.find(keyB).content.title);
     }
 }

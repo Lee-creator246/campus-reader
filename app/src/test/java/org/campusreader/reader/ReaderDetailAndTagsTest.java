@@ -53,7 +53,7 @@ public class ReaderDetailAndTagsTest {
         profile=PortalAccess.currentProfile(app);
         PreferenceProfile.skip(app,profile);
         key=CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE,"detail-notice-1");
-        try(CampusNoticeStore store=new CampusNoticeStore(app,profile)){
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,profile)){
             store.upsert(Collections.singletonList(new CampusNotice(
                     key,
                     "关于期末考试安排的通知",
@@ -148,7 +148,7 @@ public class ReaderDetailAndTagsTest {
         readButton.performClick();
         drain(activity);
 
-        try(CampusNoticeStore store=new CampusNoticeStore(app,profile)){
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,profile)){
             assertTrue(store.find(key).later);
             assertTrue(store.find(key).read);
         }
@@ -214,7 +214,7 @@ public class ReaderDetailAndTagsTest {
         input.setText("考试通知");
         createDialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
         drain(activity);
-        try(CampusNoticeStore store=new CampusNoticeStore(app,profile)){
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,profile)){
             List<NoticeTag> attached=store.tags(key);
             assertEquals(1,attached.size());
             assertEquals("考试通知",attached.get(0).name);
@@ -246,7 +246,7 @@ public class ReaderDetailAndTagsTest {
         renameDialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
         drain(activity);
 
-        try(CampusNoticeStore store=new CampusNoticeStore(app,profile)){
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,profile)){
             List<NoticeTag> tags=store.listTags();
             assertEquals(1,tags.size());
             assertEquals("期末通知",tags.get(0).name);
@@ -262,7 +262,7 @@ public class ReaderDetailAndTagsTest {
         deleteActions.getListView().performItemClick(deleteActions.getListView().getChildAt(2),2,2);
         drain(activity);
 
-        try(CampusNoticeStore store=new CampusNoticeStore(app,profile)){
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,profile)){
             assertTrue(store.listTags().isEmpty());
             assertNotNull(store.find(key));
         }

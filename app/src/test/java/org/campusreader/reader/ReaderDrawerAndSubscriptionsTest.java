@@ -94,7 +94,7 @@ public class ReaderDrawerAndSubscriptionsTest {
 
     @Test public void drawerRendersEntriesCountsTagsAndSwitchesSources()throws Exception{
         NoticeKey key=CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE,"drawer-notice-1");
-        try(CampusNoticeStore store=new CampusNoticeStore(app,profile)){
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,profile)){
             store.upsert(Collections.singletonList(new CampusNotice(key,"关于奖学金评选的通知",System.currentTimeMillis(),"<p>正文</p>","http://portal.example.org/info/1",Collections.emptyList(),Collections.emptyList())),System.currentTimeMillis());
             store.setLater(key,true);
             NoticeTag tag=store.createTag("重要事项");
@@ -207,7 +207,7 @@ public class ReaderDrawerAndSubscriptionsTest {
         NoticeKey blockedPriority=CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE,"focus-blocked");
         NoticeKey readPriority=CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE,"focus-read");
         NoticeKey plain=CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE,"focus-plain");
-        try(CampusNoticeStore store=new CampusNoticeStore(app,profile)){
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,profile)){
             store.upsert(java.util.Arrays.asList(
                     new CampusNotice(titleMatch,"关于选课时间安排",now,"<p>常规通知</p>","http://portal.example.org/info/f1",Collections.emptyList(),Collections.emptyList()),
                     new CampusNotice(bodyMatch,"学院通用说明",now,"<p>请前往重点实验室报到</p>","http://portal.example.org/info/f2",Collections.emptyList(),Collections.emptyList()),
@@ -226,7 +226,7 @@ public class ReaderDrawerAndSubscriptionsTest {
         assertTrue(PreferenceProfile.create(Collections.singletonList("奖助评优"),"本科生",false,true).save(app,profile));
 
         // Verify SQL count matches per-notice priorityReason evaluation exactly.
-        try(CampusNoticeStore store=new CampusNoticeStore(app,profile)){
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,profile)){
             long expected=0;
             for(CachedNotice item:store.query(rules.apply(NoticeQuery.builder(CampusPortalParser.SOURCE).unreadOnly(true).page(1000,0),false).build())){
                 if(!RecommendationEngine.priorityReason(app,profile,item,rules).isEmpty())expected++;

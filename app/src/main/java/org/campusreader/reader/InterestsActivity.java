@@ -61,13 +61,12 @@ public final class InterestsActivity extends Activity {
         final KeywordRules draft;try{draft=new KeywordRules(true,KeywordRules.parseWords(blocked.getText().toString()),true,KeywordRules.parseWords(priority.getText().toString()));}catch(RuntimeException invalid){Toast.makeText(this,"无法预览，请检查词语格式",Toast.LENGTH_LONG).show();return;}
         Toast.makeText(this,"正在检查本机关键词命中…",Toast.LENGTH_SHORT).show();
         worker.execute(()->{try{StringBuilder text=new StringBuilder();long blockedCount,priorityCount;
-            try(org.campusreader.notices.CampusNoticeStore store=new org.campusreader.notices.CampusNoticeStore(this,profile)){
-                org.campusreader.notices.NoticeQuery hidden=org.campusreader.notices.NoticeQuery.builder(null).priorityKeywords(draft.blockedWords).page(5,0).build();
-                org.campusreader.notices.NoticeQuery focused=draft.apply(org.campusreader.notices.NoticeQuery.builder(null).page(5,0),true).build();
-                blockedCount=store.count(hidden);priorityCount=store.count(focused);
-                for(org.campusreader.notices.CachedNotice row:store.query(hidden))text.append("屏蔽：").append(row.content.title).append('\n');
-                for(org.campusreader.notices.CachedNotice row:store.query(focused))text.append("关注：").append(row.content.title).append('\n');
-            }
+            org.campusreader.notices.CampusNoticeStore store=org.campusreader.notices.CampusNoticeStore.forProfile(this,profile);
+            org.campusreader.notices.NoticeQuery hidden=org.campusreader.notices.NoticeQuery.builder(null).priorityKeywords(draft.blockedWords).page(5,0).build();
+            org.campusreader.notices.NoticeQuery focused=draft.apply(org.campusreader.notices.NoticeQuery.builder(null).page(5,0),true).build();
+            blockedCount=store.count(hidden);priorityCount=store.count(focused);
+            for(org.campusreader.notices.CachedNotice row:store.query(hidden))text.append("屏蔽：").append(row.content.title).append('\n');
+            for(org.campusreader.notices.CachedNotice row:store.query(focused))text.append("关注：").append(row.content.title).append('\n');
             final String value="屏蔽 "+blockedCount+" 条，关注 "+priorityCount+" 条。每组最多展示 5 个最新示例，仅检查本机缓存，不改变阅读状态。\n\n"+text;
             runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&current())new AlertDialog.Builder(this).setTitle("关键词命中预览").setMessage(value).setPositiveButton("返回设置",null).show();});
         }catch(RuntimeException invalid){runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())Toast.makeText(this,"暂时无法读取缓存，请稍后再试",Toast.LENGTH_LONG).show();});}});

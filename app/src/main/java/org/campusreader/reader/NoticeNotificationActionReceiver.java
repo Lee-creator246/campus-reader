@@ -28,7 +28,7 @@ public final class NoticeNotificationActionReceiver extends BroadcastReceiver {
     static void apply(Context context,String profile,String source,String id,String action,int notificationId){
         synchronized(PortalAccess.ACCOUNT_LOCK){synchronized(KeywordRules.LOCK){
             if(!profile.equals(CampusSyncEngine.currentProfile()))return;
-            try(CampusNoticeStore store=new CampusNoticeStore(context,profile)){
+            try{CampusNoticeStore store=CampusNoticeStore.forProfile(context,profile);
                 NoticeKey key=CampusNoticeStore.summaryKey(source,id);CachedNotice row=store.find(key);KeywordRules rules=KeywordRules.loadStrict(context,profile);
                 if(row==null||RecommendationEngine.blocked(row,rules)||!profile.equals(CampusSyncEngine.currentProfile()))return;
                 if("read".equals(action))store.setRead(key,true);else store.setLater(key,true);

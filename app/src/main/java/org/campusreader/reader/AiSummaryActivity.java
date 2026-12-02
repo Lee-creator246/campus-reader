@@ -110,21 +110,20 @@ public final class AiSummaryActivity extends Activity {
                 SummaryInput loaded;SummaryRecord cached;AiEvidence.Snapshot context,requestContext;
                 AiSettings.Config service=settings.cacheConfig();PolicyLibrary.Snapshot policies=library.snapshot();
                 AiGroundedSummary legacy=null;AiBriefSummary brief=null;
-                try(CampusNoticeStore store=new CampusNoticeStore(this,profile)){
-                    loaded=store.summaryInput(key);
-                    context=loaded==null?null:AiAutoSummaries.context(loaded,policies,!settings.automaticEnabled()||settings.automaticPolicies());
-                    requestContext=context;
-                    cached=context==null?null:store.findSummary(key,loaded.contentHash,AiAutoSummaries.cacheHash(context,service));
-                    if(cached==null&&loaded!=null){AiEvidence.Snapshot other=AiAutoSummaries.context(loaded,policies,settings.automaticEnabled()&&!settings.automaticPolicies());SummaryRecord previous=store.findSummary(key,loaded.contentHash,AiAutoSummaries.cacheHash(other,service));if(previous!=null){context=other;cached=previous;}}
-                    if(cached!=null)try{brief=AiBriefSummary.parseCached(cached.resultJson,context);}catch(org.json.JSONException invalid){cached=null;}
-                    if(cached==null&&loaded!=null){
-                        List<String> names=new ArrayList<>();for(NoticeTag tag:store.listTags())names.add(tag.name);
-                        AiEvidence.Snapshot old=AiEvidence.build(loaded,policies,names);
-                        SummaryRecord previous=store.findSummary(key,loaded.contentHash,old.cacheHash(service.configHash));
-                        if(previous!=null)try{legacy=AiGroundedSummary.parseCached(previous.resultJson,old);cached=previous;context=old;}catch(org.json.JSONException invalid){}
-                    }
-                    if(cached==null&&loaded!=null){SummaryRecord core=AiCoreCache.find(store,key,loaded,service);if(core!=null){AiEvidence.Snapshot notice=AiAutoSummaries.context(loaded,new PolicyLibrary.Snapshot(0,java.util.Collections.emptyList()),false);try{brief=AiBriefSummary.parseCached(core.resultJson,notice);context=notice;cached=core;}catch(org.json.JSONException invalid){}}}
+                CampusNoticeStore store=CampusNoticeStore.forProfile(this,profile);
+                loaded=store.summaryInput(key);
+                context=loaded==null?null:AiAutoSummaries.context(loaded,policies,!settings.automaticEnabled()||settings.automaticPolicies());
+                requestContext=context;
+                cached=context==null?null:store.findSummary(key,loaded.contentHash,AiAutoSummaries.cacheHash(context,service));
+                if(cached==null&&loaded!=null){AiEvidence.Snapshot other=AiAutoSummaries.context(loaded,policies,settings.automaticEnabled()&&!settings.automaticPolicies());SummaryRecord previous=store.findSummary(key,loaded.contentHash,AiAutoSummaries.cacheHash(other,service));if(previous!=null){context=other;cached=previous;}}
+                if(cached!=null)try{brief=AiBriefSummary.parseCached(cached.resultJson,context);}catch(org.json.JSONException invalid){cached=null;}
+                if(cached==null&&loaded!=null){
+                    List<String> names=new ArrayList<>();for(NoticeTag tag:store.listTags())names.add(tag.name);
+                    AiEvidence.Snapshot old=AiEvidence.build(loaded,policies,names);
+                    SummaryRecord previous=store.findSummary(key,loaded.contentHash,old.cacheHash(service.configHash));
+                    if(previous!=null)try{legacy=AiGroundedSummary.parseCached(previous.resultJson,old);cached=previous;context=old;}catch(org.json.JSONException invalid){}
                 }
+                if(cached==null&&loaded!=null){SummaryRecord core=AiCoreCache.find(store,key,loaded,service);if(core!=null){AiEvidence.Snapshot notice=AiAutoSummaries.context(loaded,new PolicyLibrary.Snapshot(0,java.util.Collections.emptyList()),false);try{brief=AiBriefSummary.parseCached(core.resultJson,notice);context=notice;cached=core;}catch(org.json.JSONException invalid){}}}
                 if(loaded!=null)requireSource(loaded);
                 final AiGroundedSummary oldResult=legacy;final AiBriefSummary result=brief;final AiEvidence.Snapshot chosen=context,forRequest=requestContext;final SummaryRecord record=cached;
                 main.post(()->{
@@ -174,10 +173,9 @@ public final class AiSummaryActivity extends Activity {
     }
 
     private void requireSource(SummaryInput expected)throws IOException{
-        try(CampusNoticeStore store=new CampusNoticeStore(this,profile)){
-            SummaryInput now=store.summaryInput(key);
-            if(now==null||expected.cacheGeneration!=now.cacheGeneration||!expected.contentHash.equals(now.contentHash))throw new IOException("STALE");
-        }
+        CampusNoticeStore store=CampusNoticeStore.forProfile(this,profile);
+        SummaryInput now=store.summaryInput(key);
+        if(now==null||expected.cacheGeneration!=now.cacheGeneration||!expected.contentHash.equals(now.contentHash))throw new IOException("STALE");
     }
     private void startGeneration(SummaryInput source,AiSettings.Config service,AiEvidence.Snapshot context){
         if(busy||!AiProfile.owns(this,profile)||!settings.isCurrent(service)||!contextCurrent(context)){
@@ -196,9 +194,8 @@ public final class AiSummaryActivity extends Activity {
                 String json=AiTransport.requestJson(service,AiBriefSummary.instruction(),context.exactText,stop,guard);
                 AiBriefSummary result=AiBriefSummary.parse(json,context);guard.check();long generated=System.currentTimeMillis();
                 synchronized(AiSettings.LOCK){
-                    guard.check();try(CampusNoticeStore store=new CampusNoticeStore(this,profile)){
-                        if(!store.saveSummaryIfCurrent(key,source.contentHash,source.cacheGeneration,AiAutoSummaries.cacheHash(context,service),result.json,generated)||!AiCoreCache.save(store,key,source,service,result,generated))throw new IOException("STALE");
-                    }
+                    guard.check();CampusNoticeStore store=CampusNoticeStore.forProfile(this,profile);
+                    if(!store.saveSummaryIfCurrent(key,source.contentHash,source.cacheGeneration,AiAutoSummaries.cacheHash(context,service),result.json,generated)||!AiCoreCache.save(store,key,source,service,result,generated))throw new IOException("STALE");
                 }
                 guard.check();
                 AiAutoSummaries.finishAttempt(this,profile,key,source.contentHash,"done");leased=false;
@@ -272,14 +269,13 @@ public final class AiSummaryActivity extends Activity {
             try{
                 synchronized(AiSettings.LOCK){
                     if(!active(token)||!contextCurrent(context))throw new IOException("STALE");
-                    try(CampusNoticeStore store=new CampusNoticeStore(this,profile)){
-                        android.database.sqlite.SQLiteDatabase db=store.getWritableDatabase();db.beginTransaction();
-                        try{
-                            SummaryInput now=store.summaryInput(key);
-                            if(now==null||source.cacheGeneration!=now.cacheGeneration||!source.contentHash.equals(now.contentHash))throw new IOException("STALE");
-                            NoticeTag tag=store.createTag(name);store.addTag(key,tag.id);db.setTransactionSuccessful();
-                        }finally{db.endTransaction();}
-                    }
+                    CampusNoticeStore store=CampusNoticeStore.forProfile(this,profile);
+                    android.database.sqlite.SQLiteDatabase db=store.getWritableDatabase();db.beginTransactionNonExclusive();
+                    try{
+                        SummaryInput now=store.summaryInput(key);
+                        if(now==null||source.cacheGeneration!=now.cacheGeneration||!source.contentHash.equals(now.contentHash))throw new IOException("STALE");
+                        NoticeTag tag=store.createTag(name);store.addTag(key,tag.id);db.setTransactionSuccessful();
+                    }finally{db.endTransaction();}
                 }
                 main.post(()->{if(active(token)){button.setText("已采纳："+name);status.setText("标签已添加，已有标签、已读和稍后读状态保留。");}});
             }catch(Exception failure){main.post(()->{if(active(token)){button.setEnabled(true);status.setText("资料已变化或标签未能保存，请返回后重新检查。");}});}

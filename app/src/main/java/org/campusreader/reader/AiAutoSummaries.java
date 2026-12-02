@@ -36,18 +36,17 @@ public final class AiAutoSummaries {
                 AiSettings.Config config=settings.load();PolicyLibrary.Snapshot policies=new PolicyLibrary(app,profile).snapshot();
                 boolean changed=false;
                 synchronized(AiSettings.LOCK){synchronized(QUEUE_LOCK){List<Task> tasks=read(app,profile);
-                    try(CampusNoticeStore store=new CampusNoticeStore(app,profile)){
-                        KeywordRules rules=KeywordRules.load(app,profile);if(rules.loadFailed)return;
-                        for(NoticeKey key:copy){CachedNotice notice=store.find(key);SummaryInput input=store.summaryInput(key);if(notice==null||input==null||blocked(rules,input))continue;
-                            AiEvidence.Snapshot evidence=context(input,policies,settings.automaticPolicies());String hash=cacheHash(evidence,config);
-                            if(store.findSummary(key,input.contentHash,hash)!=null||attempted(app,profile,key,input.contentHash))continue;
-                            String id=identity(key,input.contentHash,hash);boolean exists=false;for(Task task:tasks)if(task.id.equals(id)){exists=true;if(task.state.equals("stale")||(task.state.equals("quota")&&settings.usedToday()<settings.dailyLimit())){task.state="waiting";changed=true;}break;}if(exists)continue;
-                            // Replaced content/config for the same notice invalidates stale unsent tasks.
-                            tasks.removeIf(t->t.key.equals(key)&&t.state.equals("waiting"));
-                            tasks.add(new Task(id,key,input.contentHash,hash,"waiting",System.currentTimeMillis(),config.revision));
-                            changed=true;
-                            while(tasks.size()>MAX_TASKS)tasks.remove(0);
-                        }
+                    CampusNoticeStore store=CampusNoticeStore.forProfile(app,profile);
+                    KeywordRules rules=KeywordRules.load(app,profile);if(rules.loadFailed)return;
+                    for(NoticeKey key:copy){CachedNotice notice=store.find(key);SummaryInput input=store.summaryInput(key);if(notice==null||input==null||blocked(rules,input))continue;
+                        AiEvidence.Snapshot evidence=context(input,policies,settings.automaticPolicies());String hash=cacheHash(evidence,config);
+                        if(store.findSummary(key,input.contentHash,hash)!=null||attempted(app,profile,key,input.contentHash))continue;
+                        String id=identity(key,input.contentHash,hash);boolean exists=false;for(Task task:tasks)if(task.id.equals(id)){exists=true;if(task.state.equals("stale")||(task.state.equals("quota")&&settings.usedToday()<settings.dailyLimit())){task.state="waiting";changed=true;}break;}if(exists)continue;
+                        // Replaced content/config for the same notice invalidates stale unsent tasks.
+                        tasks.removeIf(t->t.key.equals(key)&&t.state.equals("waiting"));
+                        tasks.add(new Task(id,key,input.contentHash,hash,"waiting",System.currentTimeMillis(),config.revision));
+                        changed=true;
+                        while(tasks.size()>MAX_TASKS)tasks.remove(0);
                     }
                     if(changed)write(app,profile,tasks);
                 }}
@@ -70,7 +69,7 @@ public final class AiAutoSummaries {
     public static void cancelAndClear(Context context,String profile){
         if(profile.equals(activeProfile)&&activeCancellation!=null)activeCancellation.cancel();
         synchronized(QUEUE_LOCK){write(context,profile,new ArrayList<>());}
-        synchronized(AiSettings.LOCK){try(CampusNoticeStore store=new CampusNoticeStore(context,profile)){store.getWritableDatabase().delete("ai_attempts",null,null);}}
+        synchronized(AiSettings.LOCK){CampusNoticeStore.forProfile(context,profile).getWritableDatabase().delete("ai_attempts",null,null);}
         updated(context);
     }
     public static void settingsChanged(Context context,String profile){if(profile.equals(activeProfile)&&activeCancellation!=null)activeCancellation.cancel();updated(context);}
@@ -81,19 +80,18 @@ public final class AiAutoSummaries {
     }
     static String cacheHash(AiEvidence.Snapshot context,AiSettings.Config config){return SummaryInput.hash(context.cacheHash(config.configHash)+"\u0000"+AiBriefSummary.VERSION);}
     static String identity(NoticeKey key,String content,String hash){return SummaryInput.hash(key.source+"\u0000"+key.stableId+"\u0000"+content+"\u0000"+hash);}
-    static boolean attempted(Context c,String profile,NoticeKey key,String content){synchronized(AiSettings.LOCK){try(CampusNoticeStore store=new CampusNoticeStore(c,profile);android.database.Cursor row=store.getReadableDatabase().query("ai_attempts",new String[]{"content_hash"},"source=? AND stable_id=?",new String[]{key.source,key.stableId},null,null,null)){return row.moveToFirst()&&content.equals(row.getString(0));}}}
+    static boolean attempted(Context c,String profile,NoticeKey key,String content){synchronized(AiSettings.LOCK){CampusNoticeStore store=CampusNoticeStore.forProfile(c,profile);try(android.database.Cursor row=store.getReadableDatabase().query("ai_attempts",new String[]{"content_hash"},"source=? AND stable_id=?",new String[]{key.source,key.stableId},null,null,null)){return row.moveToFirst()&&content.equals(row.getString(0));}}}
     /** Both manual and automatic paths share this lease. Sent failures remain durable per notice version. */
     static boolean beginAttempt(Context c,String profile,NoticeKey key,String content,boolean manual,AiSettings settings,AiSettings.Config config,AiTransport.Guard guard)throws IOException{synchronized(AiSettings.LOCK){
-        guard.check();if(!activeAttempt.isEmpty())throw new IOException("BUSY");try(CampusNoticeStore store=new CampusNoticeStore(c,profile)){android.database.sqlite.SQLiteDatabase db=store.getWritableDatabase();
-            try(android.database.Cursor row=db.query("ai_attempts",new String[]{"content_hash","state","owner"},"source=? AND stable_id=?",new String[]{key.source,key.stableId},null,null,null)){
-                if(row.moveToFirst()&&content.equals(row.getString(0))&&(!manual||("sending".equals(row.getString(1))&&PROCESS.equals(row.getString(2)))))return false;
-            }
-            if(!settings.reserve(config))throw new IOException("QUOTA");
-            android.content.ContentValues values=new android.content.ContentValues();values.put("source",key.source);values.put("stable_id",key.stableId);values.put("content_hash",content);values.put("state","sending");values.put("owner",PROCESS);values.put("attempted_ms",System.currentTimeMillis());
-            if(db.insertWithOnConflict("ai_attempts",null,values,android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)<0)throw new IOException("QUEUE_STORAGE");activeAttempt=profile+"|"+identity(key,content,"");return true;
+        guard.check();if(!activeAttempt.isEmpty())throw new IOException("BUSY");CampusNoticeStore store=CampusNoticeStore.forProfile(c,profile);android.database.sqlite.SQLiteDatabase db=store.getWritableDatabase();
+        try(android.database.Cursor row=db.query("ai_attempts",new String[]{"content_hash","state","owner"},"source=? AND stable_id=?",new String[]{key.source,key.stableId},null,null,null)){
+            if(row.moveToFirst()&&content.equals(row.getString(0))&&(!manual||("sending".equals(row.getString(1))&&PROCESS.equals(row.getString(2)))))return false;
         }
+        if(!settings.reserve(config))throw new IOException("QUOTA");
+        android.content.ContentValues values=new android.content.ContentValues();values.put("source",key.source);values.put("stable_id",key.stableId);values.put("content_hash",content);values.put("state","sending");values.put("owner",PROCESS);values.put("attempted_ms",System.currentTimeMillis());
+        if(db.insertWithOnConflict("ai_attempts",null,values,android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)<0)throw new IOException("QUEUE_STORAGE");activeAttempt=profile+"|"+identity(key,content,"");return true;
     }}
-    static void finishAttempt(Context c,String profile,NoticeKey key,String content,String state){synchronized(AiSettings.LOCK){try(CampusNoticeStore store=new CampusNoticeStore(c,profile)){android.content.ContentValues v=new android.content.ContentValues();v.put("state",state);store.getWritableDatabase().update("ai_attempts",v,"source=? AND stable_id=? AND content_hash=? AND owner=?",new String[]{key.source,key.stableId,content,PROCESS});}catch(RuntimeException unavailable){/* prior sending marker conservatively prevents automatic resend */}finally{if(activeAttempt.equals(profile+"|"+identity(key,content,"")))activeAttempt="";}}}
+    static void finishAttempt(Context c,String profile,NoticeKey key,String content,String state){synchronized(AiSettings.LOCK){try{CampusNoticeStore store=CampusNoticeStore.forProfile(c,profile);android.content.ContentValues v=new android.content.ContentValues();v.put("state",state);store.getWritableDatabase().update("ai_attempts",v,"source=? AND stable_id=? AND content_hash=? AND owner=?",new String[]{key.source,key.stableId,content,PROCESS});}catch(RuntimeException unavailable){/* prior sending marker conservatively prevents automatic resend */}finally{if(activeAttempt.equals(profile+"|"+identity(key,content,"")))activeAttempt="";}}}
     static Future<?> runJob(Context c,String profile,AtomicBoolean stopped,Runnable done){Context app=c.getApplicationContext();return WORKER.submit(()->{try{drain(app,profile,stopped::get);}finally{done.run();}});}
     private static void drain(Context c,String profile,java.util.function.BooleanSupplier stopped){
         if(draining)return;draining=true;activeProfile=profile;
@@ -104,7 +102,7 @@ public final class AiAutoSummaries {
                 AiSettings.Config config=settings.load();if(settings.usedToday()>=settings.dailyLimit()){markWaiting(c,profile,"quota");return;}
                 if(!network(c)){schedule(c,profile);return;}
                 Task task=next(c,profile);if(task==null)return;
-                try(CampusNoticeStore store=new CampusNoticeStore(c,profile)){
+                try{CampusNoticeStore store=CampusNoticeStore.forProfile(c,profile);
                     SummaryInput input=store.summaryInput(task.key);if(input==null||!input.contentHash.equals(task.content)){setState(c,profile,task,"stale");continue;}
                     KeywordRules rules=KeywordRules.load(c,profile);if(rules.loadFailed||blocked(rules,input)){setState(c,profile,task,"stale");continue;}
                     PolicyLibrary library=new PolicyLibrary(c,profile);PolicyLibrary.Snapshot policies=library.snapshot();boolean include=settings.automaticPolicies();AiEvidence.Snapshot evidence=context(input,policies,include);
@@ -115,7 +113,7 @@ public final class AiAutoSummaries {
                         cancellation.check();if(stopped.getAsBoolean()||!AiProfile.owns(c,profile)||!settings.automaticEnabled()||!settings.isCurrent(config))throw new IOException("STALE");
                         if(include&&!library.isCurrent(policies.revision))throw new IOException("STALE");
                         KeywordRules latest=KeywordRules.load(c,profile);if(latest.loadFailed||blocked(latest,input))throw new IOException("STALE");
-                        try(CampusNoticeStore check=new CampusNoticeStore(c,profile)){SummaryInput now=check.summaryInput(task.key);if(now==null||now.cacheGeneration!=input.cacheGeneration||!now.contentHash.equals(input.contentHash))throw new IOException("STALE");}
+                        CampusNoticeStore check=CampusNoticeStore.forProfile(c,profile);SummaryInput now=check.summaryInput(task.key);if(now==null||now.cacheGeneration!=input.cacheGeneration||!now.contentHash.equals(input.contentHash))throw new IOException("STALE");
                     };
                     if(!beginAttempt(c,profile,task.key,input.contentHash,false,settings,config,guard)){setState(c,profile,task,"uncertain");continue;}
                     setState(c,profile,task,"sending");

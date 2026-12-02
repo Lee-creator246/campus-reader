@@ -480,12 +480,11 @@ public class ReaderActivity extends Activity {
                 if (campus) {
                     PortalAccess.probe(this);
                     if (request != null) {
-                        try (CampusNoticeStore store = new CampusNoticeStore(this, p)) {
-                            int offset = Integer.parseInt(request.parameters.get("start"));
-                            if (offset >= store.getRetentionPolicy().maxCachedEntries) {
-                                refreshUi(requestId, p, () -> message("已达到本轮加载上限，可在设置中调整正文条数。"));
-                                return;
-                            }
+                        CampusNoticeStore store = CampusNoticeStore.forProfile(this, p);
+                        int offset = Integer.parseInt(request.parameters.get("start"));
+                        if (offset >= store.getRetentionPolicy().maxCachedEntries) {
+                            refreshUi(requestId, p, () -> message("已达到本轮加载上限，可在设置中调整正文条数。"));
+                            return;
                         }
                     }
                     CampusSyncEngine.Result result = CampusSyncEngine.syncPage(
@@ -569,7 +568,8 @@ public class ReaderActivity extends Activity {
         final String p = profile;
         final int token = generation;
         worker.execute(() -> {
-            try (CampusNoticeStore store = new CampusNoticeStore(this, p)) {
+            try {
+                CampusNoticeStore store = CampusNoticeStore.forProfile(this, p);
                 if (read) store.setRead(key, value);
                 else store.setLater(key, value);
                 ui(token, () -> {

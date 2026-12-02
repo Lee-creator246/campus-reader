@@ -19,7 +19,7 @@ import static org.junit.Assert.*;
 public class AiSummaryStoreTest {
     private DatabaseTestContext context;private CampusNoticeStore store;private String profile;private NoticeKey key;
     private static final String CONFIG=SummaryInput.hash("synthetic-service-model-prompt");
-    @Before public void before()throws Exception{context=new DatabaseTestContext(RuntimeEnvironment.getApplication());profile="summary-test-"+UUID.randomUUID();store=new CampusNoticeStore(context,profile);store.setRetentionPolicy(new RetentionPolicy(300,20L<<20,-1));key=CampusNoticeStore.summaryKey("fixture","id:1");store.upsert(Collections.singletonList(notice("活动报名","<p>11月5日截止报名，地点：中心。</p>")),100);}
+    @Before public void before()throws Exception{context=new DatabaseTestContext(RuntimeEnvironment.getApplication());profile="summary-test-"+UUID.randomUUID();store=CampusNoticeStore.forProfile(context,profile);store.setRetentionPolicy(new RetentionPolicy(300,20L<<20,-1));key=CampusNoticeStore.summaryKey("fixture","id:1");store.upsert(Collections.singletonList(notice("活动报名","<p>11月5日截止报名，地点：中心。</p>")),100);}
     private CampusNotice notice(String title,String body){return new CampusNotice(key,title,10,body,"https://portal.example.org/notice/1",Collections.emptyList(),Collections.emptyList());}
     private boolean save(SummaryInput input){return store.saveSummaryIfCurrent(key,input.contentHash,input.cacheGeneration,CONFIG,"{\"synthetic\":true}",200);}
     @After public void after(){if(store!=null)store.close();if(context!=null)context.dispose();}
@@ -39,14 +39,14 @@ public class AiSummaryStoreTest {
         SummaryInput after=store.summaryInput(key);assertTrue(after.cacheGeneration>before.cacheGeneration);assertTrue(save(after));assertEquals(1,store.summaryCount());
     }
     @Test public void bodyEvictionRemovesSummaryAndLateSaveCannotReviveIt(){SummaryInput input=store.summaryInput(key);assertTrue(save(input));store.clearBodies();assertNull(store.summaryInput(key));assertEquals(0,store.summaryCount());assertFalse(save(input));assertNotNull(store.find(key));}
-    @Test public void cacheIsAccountScopedAndOneRecordPerBody(){SummaryInput input=store.summaryInput(key);assertTrue(save(input));assertTrue(save(input));assertEquals(1,store.summaryCount());try(CampusNoticeStore other=new CampusNoticeStore(context,profile+"-other")){assertEquals(0,other.summaryCount());assertNull(other.findSummary(key,input.contentHash,CONFIG));}}
+    @Test public void cacheIsAccountScopedAndOneRecordPerBody(){SummaryInput input=store.summaryInput(key);assertTrue(save(input));assertTrue(save(input));assertEquals(1,store.summaryCount());CampusNoticeStore other=CampusNoticeStore.forProfile(context,profile+"-other");assertNotSame(store,other);assertEquals(0,other.summaryCount());assertNull(other.findSummary(key,input.contentHash,CONFIG));}
     @Test public void oversizeResultFailsWithoutChangingArticle(){SummaryInput input=store.summaryInput(key);char[] huge=new char[16385];Arrays.fill(huge,'a');try{store.saveSummaryIfCurrent(key,input.contentHash,input.cacheGeneration,CONFIG,new String(huge),200);fail();}catch(IllegalArgumentException expected){}assertEquals(0,store.summaryCount());assertNotNull(store.find(key));}
     @Test public void freshV4CreateIncludesAiTablesAndTrigger(){
         assertEquals(4,store.getReadableDatabase().getVersion());
         assertV4AiSchemaAndTrigger(store,key,"活动报名（新建库更新）");
-        store.close();
+        CampusNoticeStore.closeFor(context,profile);
         assertTrue(context.getDatabasePath("campus-notices-"+SummaryInput.hash(profile)+".db").delete());
-        store=new CampusNoticeStore(context,profile);
+        store=CampusNoticeStore.forProfile(context,profile);
         store.upsert(Collections.singletonList(notice("重建设通知","<p>11月5日截止报名。</p>")),150);
         assertEquals(4,store.getReadableDatabase().getVersion());
         assertV4AiSchemaAndTrigger(store,key,"重建设通知（更新）");
@@ -55,8 +55,8 @@ public class AiSummaryStoreTest {
         store.setRead(key,true);store.setLater(key,true);SQLiteDatabase db=store.getWritableDatabase();
         db.execSQL("DROP TRIGGER invalidate_ai_core");db.execSQL("DROP TABLE ai_core_summaries");db.execSQL("DROP TABLE ai_attempts");
         db.execSQL("DROP TRIGGER invalidate_notice_summary");db.execSQL("DROP TABLE notice_summaries");db.execSQL("DROP TABLE summary_control");
-        db.setVersion(2);store.close();
-        store=new CampusNoticeStore(context,profile);assertEquals(4,store.getReadableDatabase().getVersion());assertTrue(store.find(key).read);assertTrue(store.find(key).later);assertTrue(save(store.summaryInput(key)));
+        db.setVersion(2);CampusNoticeStore.closeFor(context,profile);
+        store=CampusNoticeStore.forProfile(context,profile);assertEquals(4,store.getReadableDatabase().getVersion());assertTrue(store.find(key).read);assertTrue(store.find(key).later);assertTrue(save(store.summaryInput(key)));
         assertV4AiSchemaAndTrigger(store,key,"活动报名（v2迁移更新）");
     }
     @Test public void v1MigrationBuildsBothMetadataAndSummaryTables(){
@@ -66,14 +66,14 @@ public class AiSummaryStoreTest {
             db.execSQL("CREATE TABLE campus_connections(source TEXT PRIMARY KEY NOT NULL,state TEXT NOT NULL)");
             db.execSQL("INSERT INTO campus_notices VALUES('fixture','id:1','旧通知',10,'<p>仍保留正文</p>','https://portal.example.org/notice/1','[]','[]',1,1,20)");db.setVersion(1);
         }
-        try(CampusNoticeStore upgraded=new CampusNoticeStore(context,legacy)){assertEquals(4,upgraded.getReadableDatabase().getVersion());CachedNotice article=upgraded.find(key);assertTrue(article.read);assertTrue(article.later);assertTrue(article.bodyCached);SummaryInput input=upgraded.summaryInput(key);assertTrue(upgraded.saveSummaryIfCurrent(key,input.contentHash,input.cacheGeneration,CONFIG,"{}",300));assertV4AiSchemaAndTrigger(upgraded,key,"旧通知（v1迁移更新）");}
+        CampusNoticeStore upgraded=CampusNoticeStore.forProfile(context,legacy);assertEquals(4,upgraded.getReadableDatabase().getVersion());CachedNotice article=upgraded.find(key);assertTrue(article.read);assertTrue(article.later);assertTrue(article.bodyCached);SummaryInput input=upgraded.summaryInput(key);assertTrue(upgraded.saveSummaryIfCurrent(key,input.contentHash,input.cacheGeneration,CONFIG,"{}",300));assertV4AiSchemaAndTrigger(upgraded,key,"旧通知（v1迁移更新）");
     }
     @Test public void v3MigrationWithoutAiTablesCreatesThemAndPreservesSummaries(){
         store.setRead(key,true);store.setLater(key,true);SummaryInput input=store.summaryInput(key);assertTrue(save(input));
         SQLiteDatabase db=store.getWritableDatabase();
         db.execSQL("DROP TRIGGER invalidate_ai_core");db.execSQL("DROP TABLE ai_core_summaries");db.execSQL("DROP TABLE ai_attempts");
-        db.setVersion(3);store.close();
-        store=new CampusNoticeStore(context,profile);
+        db.setVersion(3);CampusNoticeStore.closeFor(context,profile);
+        store=CampusNoticeStore.forProfile(context,profile);
         assertEquals(4,store.getReadableDatabase().getVersion());
         assertTrue(store.find(key).read);assertTrue(store.find(key).later);
         assertEquals(1,store.summaryCount());assertNotNull(store.findSummary(key,input.contentHash,CONFIG));
@@ -86,8 +86,8 @@ public class AiSummaryStoreTest {
         assertTrue(db.insertOrThrow("ai_attempts",null,attempt)>=0);
         ContentValues core=new ContentValues();core.put("source",key.source);core.put("stable_id",key.stableId);core.put("content_hash",input.contentHash);core.put("config_hash",CONFIG);core.put("result_json","{\"core\":true}");core.put("generated_ms",456L);
         assertTrue(db.insertOrThrow("ai_core_summaries",null,core)>=0);
-        db.setVersion(3);store.close();
-        store=new CampusNoticeStore(context,profile);
+        db.setVersion(3);CampusNoticeStore.closeFor(context,profile);
+        store=CampusNoticeStore.forProfile(context,profile);
         SQLiteDatabase upgradedDb=store.getReadableDatabase();
         assertEquals(4,upgradedDb.getVersion());
         assertTrue(store.find(key).read);assertTrue(store.find(key).later);

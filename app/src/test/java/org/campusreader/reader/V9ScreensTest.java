@@ -52,7 +52,7 @@ public class V9ScreensTest {
     @Test public void nativeReaderShowsTopicsAndLongPressDoesNotMarkNoticeRead()throws Exception{
         CampusSite.install(CampusSite.create("example.org","https://vpn.example.org","http://portal.example.org/list","https://login.example.org/login"));app.getSharedPreferences("portal-account",0).edit().putString("account:"+CampusSite.scopeId(),"synthetic-student").commit();String profile=PortalAccess.currentProfile(app);PreferenceProfile.skip(app,profile);
         NoticeKey key=CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE,"synthetic-preview");
-        try(CampusNoticeStore store=new CampusNoticeStore(app,profile)){
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,profile)){
             store.upsert(Collections.singletonList(new CampusNotice(key,"关于校园志愿服务报名的通知",System.currentTimeMillis(),"<p>本次为合成测试内容，请通过线上渠道提交报名材料。</p>","http://portal.example.org/info/preview",Collections.emptyList(),Collections.emptyList())),System.currentTimeMillis());
             SummaryInput input=store.summaryInput(key);AiEvidence.Snapshot source=AiEvidence.build(input,new PolicyLibrary.Snapshot(0,Collections.emptyList()),Collections.emptyList());
             org.json.JSONObject reference=new org.json.JSONObject().put("id","N2").put("quote",source.unit("N2").text);
@@ -65,7 +65,7 @@ public class V9ScreensTest {
         java.lang.reflect.Field listField=ReaderActivity.class.getDeclaredField("list");listField.setAccessible(true);ListView list=(ListView)listField.get(activity);assertEquals(1,list.getAdapter().getCount()-list.getFooterViewsCount());
         List<String> texts=new ArrayList<>();collect(activity.findViewById(android.R.id.content),texts);assertTrue(texts.contains("为你推荐"));assertTrue(texts.contains("志愿实践"));render(activity,"reader");
         assertTrue(list.getOnItemLongClickListener().onItemLongClick(list,list.getChildAt(0),0,0));Shadows.shadowOf(Looper.getMainLooper()).idle();
-        try(CampusNoticeStore store=new CampusNoticeStore(app,profile)){assertFalse(store.find(key).read);assertFalse(store.find(key).later);}
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,profile)){assertFalse(store.find(key).read);assertFalse(store.find(key).later);}
         java.lang.reflect.Field preview=ReaderActivity.class.getDeclaredField("previewDialog");preview.setAccessible(true);Dialog dialog=(Dialog)preview.get(activity);assertTrue(dialog.isShowing());
         awaitPreview(dialog.findViewById(android.R.id.content));Shadows.shadowOf(Looper.getMainLooper()).idle();
         List<TextView> previewTexts=new ArrayList<>();collectViews(dialog.findViewById(android.R.id.content),previewTexts);TextView citation=null;
@@ -73,7 +73,7 @@ public class V9ScreensTest {
         assertNotNull("The preview must expose a clickable source number",citation);
         android.text.Spanned marked=(android.text.Spanned)citation.getText();marked.getSpans(0,marked.length(),android.text.style.ClickableSpan.class)[0].onClick(citation);
         Dialog evidence=org.robolectric.shadows.ShadowDialog.getLatestDialog();assertNotSame(dialog,evidence);assertTrue(evidence.isShowing());
-        try(CampusNoticeStore store=new CampusNoticeStore(app,profile)){assertFalse(store.find(key).read);}
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,profile)){assertFalse(store.find(key).read);}
         controller.pause().stop().destroy();
     }
     @Test public void htmlEscapeEncodesSingleQuotes(){

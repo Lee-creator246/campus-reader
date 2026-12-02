@@ -214,7 +214,8 @@ final class ReaderDrawer {
         final LinearLayout current = drawerPanel;
         final KeywordRules rules = activity.keywordRules;
         activity.worker.execute(() -> {
-            try (CampusNoticeStore store = new CampusNoticeStore(activity, profile)) {
+            try {
+                CampusNoticeStore store = CampusNoticeStore.forProfile(activity, profile);
                 List<NoticeTag> tags = store.listTags();
                 long unread = store.count(rules.apply(
                         NoticeQuery.builder(CampusPortalParser.SOURCE).unreadOnly(true), false).build());

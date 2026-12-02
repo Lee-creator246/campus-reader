@@ -430,7 +430,8 @@ final class ReaderListController {
         final NoticeQuery query = activity.libraryFilter.query(s, filter, 1000, rules, false);
         final int limit = activity.visibleLimit;
         activity.worker.execute(() -> {
-            try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
+            try {
+                CampusNoticeStore store = CampusNoticeStore.forProfile(activity, p);
                 store.enforceRetention();
                 List<CachedNotice> candidates = store.query(query);
                 if (focused) {
@@ -810,7 +811,8 @@ final class ReaderListController {
                 .setTitle("标为已读")
                 .setMessage("将当前已加载列表中的 " + keys.size() + " 篇未读文章标为已读？稍后读和标签保留。")
                 .setPositiveButton("标为已读", (d, w) -> activity.worker.execute(() -> {
-                    try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
+                    try {
+                        CampusNoticeStore store = CampusNoticeStore.forProfile(activity, p);
                         for (NoticeKey key : keys) store.setRead(key, true);
                         activity.ui(token, () -> {
                             loadCache();
@@ -831,7 +833,8 @@ final class ReaderListController {
         final int token = activity.generation;
         final NoticeQuery query = activity.libraryFilter.query(s, activity.filter, 1000, activity.keywordRules, activity.priorityOnly);
         activity.worker.execute(() -> {
-            try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
+            try {
+                CampusNoticeStore store = CampusNoticeStore.forProfile(activity, p);
                 long count = store.count(query);
                 activity.ui(token, () -> {
                     if (count > activity.visibleLimit) {
@@ -973,7 +976,8 @@ final class ReaderListController {
         final String p = activity.profile;
         final int token = activity.generation;
         activity.worker.execute(() -> {
-            try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
+            try {
+                CampusNoticeStore store = CampusNoticeStore.forProfile(activity, p);
                 List<NoticeTag> tags = store.listTags();
                 activity.ui(token, () -> {
                     ReaderFilterState libraryFilter = activity.libraryFilter;

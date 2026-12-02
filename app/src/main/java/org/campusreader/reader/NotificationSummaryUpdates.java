@@ -30,7 +30,7 @@ final class NotificationSummaryUpdates {
         synchronized(PortalAccess.ACCOUNT_LOCK){synchronized(KeywordRules.LOCK){
             if(!profile.equals(CampusSyncEngine.currentProfile())||!ReaderNotifications.canPost(c)||new AiSettings(c,profile).revision()!=cached.settingsRevision)return false;
             NotificationManager manager=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);if(manager==null)return false;
-            try(CampusNoticeStore store=new CampusNoticeStore(c,profile)){
+            try{CampusNoticeStore store=CampusNoticeStore.forProfile(c,profile);
                 KeywordRules rules=KeywordRules.loadStrict(c,profile);
                 for(StatusBarNotification posted:manager.getActiveNotifications()){
                     if(!matches(posted,profile,key,publication))continue;Notification original=posted.getNotification();Bundle extra=original.extras;

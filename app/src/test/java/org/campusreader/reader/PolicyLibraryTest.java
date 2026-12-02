@@ -24,7 +24,7 @@ public class PolicyLibraryTest {
             @Override public File getDatabasePath(String name){return new File(directory,name);}
         };library=new PolicyLibrary(context,profile);
     }
-    @After public void after()throws Exception{if(directory!=null)try(java.util.stream.Stream<Path> files=Files.walk(directory.toPath())){files.sorted(Comparator.reverseOrder()).forEach(path->{try{Files.delete(path);}catch(IOException ignored){}});}}
+    @After public void after()throws Exception{if(context!=null)CampusNoticeStore.closeAllForContext(context);if(directory!=null)try(java.util.stream.Stream<Path> files=Files.walk(directory.toPath())){files.sorted(Comparator.reverseOrder()).forEach(path->{try{Files.delete(path);}catch(IOException ignored){}});}}
     private PolicyLibrary.Metadata metadata(String title){return new PolicyLibrary.Metadata(title,"资料发布方","2026版","2026-01-01","2026-12-31","本科生","待核验","synthetic.txt");}
     @Test public void storageIsLocalImmutableAndScoped()throws Exception{
         List<String> pages=new ArrayList<>(Arrays.asList("第一条：志愿活动。","第二条：申请要求。"));PolicyLibrary.Document added=library.add(metadata("合成活动政策"),pages);pages.set(0,"changed");
@@ -38,16 +38,15 @@ public class PolicyLibraryTest {
     }
     @Test public void addingEditingDeletingAndClearingInvalidateSummaryAndLateWrites(){
         NoticeKey key=CampusNoticeStore.summaryKey("synthetic","id:policy-test");CampusNotice notice=new CampusNotice(key,"合成活动通知",10,"<p>活动报名条件。</p>","https://portal.example.org/notice/1",Collections.emptyList(),Collections.emptyList());
-        try(CampusNoticeStore store=new CampusNoticeStore(context,profile)){
-            store.upsert(Collections.singletonList(notice),100);store.setRead(key,true);store.setLater(key,true);NoticeTag tag=store.createTag("人工标签");store.addTag(key,tag.id);
-            String config=SummaryInput.hash("test");SummaryInput original=store.summaryInput(key);assertTrue(store.saveSummaryIfCurrent(key,original.contentHash,original.cacheGeneration,config,"{}",200));
-            long settingsBefore=new AiSettings(context,profile).load().revision;PolicyLibrary.Document added=library.add(metadata("合成政策"),Collections.singletonList("条件以原通知为准。"));
-            assertEquals(0,store.summaryCount());assertTrue(new AiSettings(context,profile).load().revision>settingsBefore);assertFalse(store.saveSummaryIfCurrent(key,original.contentHash,original.cacheGeneration,config,"{}",300));
-            for(Runnable mutation:Arrays.<Runnable>asList(()->library.update(added.id,metadata("修订标题")),()->library.delete(added.id),()->library.clear())){
-                SummaryInput now=store.summaryInput(key);assertTrue(store.saveSummaryIfCurrent(key,now.contentHash,now.cacheGeneration,config,"{}",400));long revision=library.revision();mutation.run();assertTrue(library.revision()>revision);assertEquals(0,store.summaryCount());assertFalse(store.saveSummaryIfCurrent(key,now.contentHash,now.cacheGeneration,config,"{}",500));
-            }
-            assertTrue(store.find(key).read);assertTrue(store.find(key).later);assertEquals("人工标签",store.tags(key).get(0).name);
+        CampusNoticeStore store=CampusNoticeStore.forProfile(context,profile);
+        store.upsert(Collections.singletonList(notice),100);store.setRead(key,true);store.setLater(key,true);NoticeTag tag=store.createTag("人工标签");store.addTag(key,tag.id);
+        String config=SummaryInput.hash("test");SummaryInput original=store.summaryInput(key);assertTrue(store.saveSummaryIfCurrent(key,original.contentHash,original.cacheGeneration,config,"{}",200));
+        long settingsBefore=new AiSettings(context,profile).load().revision;PolicyLibrary.Document added=library.add(metadata("合成政策"),Collections.singletonList("条件以原通知为准。"));
+        assertEquals(0,store.summaryCount());assertTrue(new AiSettings(context,profile).load().revision>settingsBefore);assertFalse(store.saveSummaryIfCurrent(key,original.contentHash,original.cacheGeneration,config,"{}",300));
+        for(Runnable mutation:Arrays.<Runnable>asList(()->library.update(added.id,metadata("修订标题")),()->library.delete(added.id),()->library.clear())){
+            SummaryInput now=store.summaryInput(key);assertTrue(store.saveSummaryIfCurrent(key,now.contentHash,now.cacheGeneration,config,"{}",400));long revision=library.revision();mutation.run();assertTrue(library.revision()>revision);assertEquals(0,store.summaryCount());assertFalse(store.saveSummaryIfCurrent(key,now.contentHash,now.cacheGeneration,config,"{}",500));
         }
+        assertTrue(store.find(key).read);assertTrue(store.find(key).later);assertEquals("人工标签",store.tags(key).get(0).name);
     }
     @Test public void limitsDuplicatesAndMalformedMetadataFailWithoutMutation(){
         PolicyLibrary.Document original=library.add(metadata("合成政策"),Collections.singletonList("原文。"));long revision=library.revision();

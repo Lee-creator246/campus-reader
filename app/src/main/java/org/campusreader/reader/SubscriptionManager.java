@@ -121,9 +121,7 @@ final class SubscriptionManager {
                     ReaderHttp.Response response = ReaderHttp.get(url, 5 * 1024 * 1024, false);
                     if (response.status != 200) throw new IOException();
                     RssParser.Feed feed = RssParser.parse(url, response.url, response.text());
-                    try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
-                        store.upsert(feed.items, System.currentTimeMillis());
-                    }
+                    CampusNoticeStore.forProfile(activity, p).upsert(feed.items, System.currentTimeMillis());
                     activity.ui(token, () -> {
                         Subscription found = find(RssParser.source(url));
                         if (found == null) subscriptions.add(new Subscription(url, feed.title));
@@ -163,9 +161,7 @@ final class SubscriptionManager {
         ReaderHttp.Response response = ReaderHttp.get(subscription.url, 5 * 1024 * 1024, false);
         if (response.status != 200) throw new IOException("Feed HTTP " + response.status);
         RssParser.Feed feed = RssParser.parse(subscription.url, response.url, response.text());
-        try (CampusNoticeStore store = new CampusNoticeStore(context, profile)) {
-            store.upsert(feed.items, System.currentTimeMillis());
-        }
+        CampusNoticeStore.forProfile(context, profile).upsert(feed.items, System.currentTimeMillis());
         ImageCacheMaintenance.prune(context, profile);
         return feed;
     }

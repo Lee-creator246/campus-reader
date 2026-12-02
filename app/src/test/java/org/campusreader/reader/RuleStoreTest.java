@@ -21,7 +21,7 @@ public class RuleStoreTest {
     @Before public void before()throws Exception{
         databaseContext=new DatabaseTestContext(RuntimeEnvironment.getApplication());
         Context context=databaseContext;
-        store=new CampusNoticeStore(context,"test-"+UUID.randomUUID());
+        store=CampusNoticeStore.forProfile(context,"test-"+UUID.randomUUID());
         store.setRetentionPolicy(new RetentionPolicy(300,20L<<20,-1));
         first=NoticeKey.portalId("fixture","1");second=NoticeKey.portalId("fixture","2");
         store.upsert(Arrays.asList(notice(first,"志愿活动",100,"<p>干部任职说明</p>"),notice(second,"志愿者招募 100%",200,"<p>周末参与</p>")),300);

@@ -69,7 +69,7 @@ public class ReaderListControllerTest {
         NoticeKey examKey = CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE, "list-exam-1");
         NoticeKey awardKey = CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE, "list-award-2");
         NoticeKey dormKey = CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE, "list-dorm-3");
-        try (CampusNoticeStore store = new CampusNoticeStore(app, profile)) {
+        try (CampusNoticeStore store = CampusNoticeStore.forProfile(app, profile)) {
             store.upsert(Arrays.asList(
                     new CampusNotice(
                             examKey,
@@ -319,7 +319,7 @@ public class ReaderListControllerTest {
         long now = System.currentTimeMillis();
         String imgA = "http://portal.example.org/img/a.png";
         String imgB = "http://portal.example.org/img/b.png";
-        try (CampusNoticeStore store = new CampusNoticeStore(app, profile)) {
+        try (CampusNoticeStore store = CampusNoticeStore.forProfile(app, profile)) {
             store.upsert(Arrays.asList(
                     new CampusNotice(
                             CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE, "img-notice-1"),

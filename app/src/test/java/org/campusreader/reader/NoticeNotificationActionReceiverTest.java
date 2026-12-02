@@ -48,7 +48,7 @@ public class NoticeNotificationActionReceiverTest {
         assertTrue(profile.startsWith("campus:"));
         assertEquals(profile,CampusSyncEngine.currentProfile());
         context.getSharedPreferences("keyword-rules",0).edit().clear().commit();
-        store=new CampusNoticeStore(context,profile);
+        store=CampusNoticeStore.forProfile(context,profile);
         key=CampusNoticeStore.summaryKey("fixture","notice-action-one");
         store.upsert(Collections.singletonList(new CampusNotice(key,"志愿服务通知",System.currentTimeMillis(),"<p>请报名志愿活动。</p>","https://portal.campus.example.edu/news/1",Collections.emptyList(),Collections.emptyList())),System.currentTimeMillis());
         manager=(NotificationManager)context.getSystemService(Context.NOTIFICATION_SERVICE);

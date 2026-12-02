@@ -67,7 +67,7 @@ public final class CampusSyncEngine {
         long unread=0;
         Status outcome=Status.SUCCESS;
         CampusPortalParser.MoreRequest next=request;
-        try(SyncGate.Lease ignored=lease;CampusNoticeStore store=new CampusNoticeStore(context,profile)){
+        try(SyncGate.Lease ignored=lease){CampusNoticeStore store=CampusNoticeStore.forProfile(context,profile);
             // Local retention runs even when networking is cancelled/offline or authentication expired.
             store.enforceRetention(System.currentTimeMillis());
             Status guard=check(profile,generation,prefs,cancel,deadline);

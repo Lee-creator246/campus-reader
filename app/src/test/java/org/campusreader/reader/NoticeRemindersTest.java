@@ -20,7 +20,7 @@ public class NoticeRemindersTest {
         c=new DatabaseTestContext(RuntimeEnvironment.getApplication());CampusSite.install(CampusSite.create("example.org","https://vpn.example.org","http://portal.example.org/list","https://login.example.org/login"));
         c.getSharedPreferences("portal-account",0).edit().putString("account:"+CampusSite.scopeId(),"student-one").commit();profile=PortalAccess.currentProfile(c);
         c.getSharedPreferences("notice-reminders",0).edit().clear().commit();c.getSharedPreferences("keyword-rules",0).edit().clear().commit();
-        store=new CampusNoticeStore(c,profile);key=CampusNoticeStore.summaryKey("fixture","notice-one");
+        store=CampusNoticeStore.forProfile(c,profile);key=CampusNoticeStore.summaryKey("fixture","notice-one");
         store.upsert(Collections.singletonList(new CampusNotice(key,"志愿服务通知",System.currentTimeMillis(),"<p>活动报名。</p>","https://portal.example.org/info/one",Collections.emptyList(),Collections.emptyList())),System.currentTimeMillis());
     }
     @After public void after(){store.close();c.dispose();CampusSite.clear();}

@@ -19,7 +19,7 @@ public class PersonalizationTest {
     @Before public void setup()throws Exception{
         database=new DatabaseTestContext(RuntimeEnvironment.getApplication());context=database;
         for(String file:Arrays.asList("interest-profiles","recommendation-feedback","keyword-rules","notification-delivery"))context.getSharedPreferences(file,Context.MODE_PRIVATE).edit().clear().commit();
-        store=new CampusNoticeStore(context,"recommendation-"+UUID.randomUUID());store.setRetentionPolicy(new RetentionPolicy(100,5L<<20,-1));
+        store=CampusNoticeStore.forProfile(context,"recommendation-"+UUID.randomUUID());store.setRetentionPolicy(new RetentionPolicy(100,5L<<20,-1));
         long now=System.currentTimeMillis();NoticeKey first=NoticeKey.portalId("fixture","volunteer"),second=NoticeKey.portalId("fixture","administration");
         store.upsert(Arrays.asList(notice(first,"志愿服务招募",now,"<p>面向本科生开放，报名需提交申请表。</p>"),notice(second,"岗位任职公示",now,"<p>公开岗位信息。</p>")),now);volunteer=store.find(first);administration=store.find(second);
     }

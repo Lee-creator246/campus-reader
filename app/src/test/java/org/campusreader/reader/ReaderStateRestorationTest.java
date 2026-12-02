@@ -75,7 +75,7 @@ public class ReaderStateRestorationTest {
                     Collections.emptyList(),
                     Collections.emptyList()));
         }
-        try (CampusNoticeStore store = new CampusNoticeStore(app, profile)) {
+        try (CampusNoticeStore store = CampusNoticeStore.forProfile(app, profile)) {
             store.upsert(notices, now);
         }
     }

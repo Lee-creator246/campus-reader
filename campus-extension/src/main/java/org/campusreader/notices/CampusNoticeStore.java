@@ -10,23 +10,83 @@ import org.campusreader.config.Hashes;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
-/** Account-scoped, worker-thread cache. Migration and pruning never delete notice identities or flags. */
+/** Account-scoped, shared worker-thread cache with WAL enabled. Migration and pruning never delete notice identities or flags. */
 public final class CampusNoticeStore extends SQLiteOpenHelper {
     private static final int DATABASE_VERSION=4;
     private static final String KEY_WHERE="source=? AND stable_id=?";
     private static final String[] LIGHT_COLUMNS={"source","stable_id","title","published_ms","original_url","is_read","is_later","refreshed_ms","body_cached"};
     private static final String PROTECTED="(is_later=1 OR EXISTS(SELECT 1 FROM notice_tags nt WHERE nt.source=campus_notices.source AND nt.stable_id=campus_notices.stable_id))";
+    private static final Object POOL_LOCK=new Object();
+    private static final Map<String,CampusNoticeStore> INSTANCES=new HashMap<>();
     public enum ConnectionState { UNKNOWN, AVAILABLE, REAUTH_REQUIRED }
     public static final class UpsertResult {
         public final List<NoticeKey> insertedKeys;
         public final int insertedUnreadCount;
         UpsertResult(List<NoticeKey> keys){insertedKeys=Collections.unmodifiableList(new ArrayList<>(keys));insertedUnreadCount=keys.size();}
     }
-    public CampusNoticeStore(Context context,String localProfileId){super(context.getApplicationContext(),databaseName(localProfileId),null,DATABASE_VERSION);}
-    @Override public void onConfigure(SQLiteDatabase db){db.setForeignKeyConstraintsEnabled(true);}
+    private CampusNoticeStore(Context appContext,String dbName){
+        super(appContext,dbName,null,DATABASE_VERSION);
+        super.setWriteAheadLoggingEnabled(true);
+    }
+    /** Returns the process-wide shared store for an account's database path, with WAL enabled. */
+    public static CampusNoticeStore forProfile(Context context,String localProfileId){
+        if(context==null)throw new IllegalArgumentException("Missing context");
+        Context app=appContext(context);
+        String dbName=databaseName(localProfileId);
+        String key=cacheKey(app,dbName);
+        synchronized(POOL_LOCK){
+            CampusNoticeStore existing=INSTANCES.get(key);
+            if(existing!=null)return existing;
+            CampusNoticeStore created=new CampusNoticeStore(app,dbName);
+            INSTANCES.put(key,created);
+            return created;
+        }
+    }
+    /** Shared stores stay open across callers; explicit teardown uses closeFor or closeAllForContext. */
+    @Override public void close(){}
+    private void closeInternal(){super.close();}
+    @Override public void setWriteAheadLoggingEnabled(boolean enabled){
+        if(!enabled)throw new UnsupportedOperationException("WAL is required for shared CampusNoticeStore");
+        super.setWriteAheadLoggingEnabled(true);
+    }
+    /** Releases and closes the shared store for one account (for tests or explicit database teardown). */
+    public static void closeFor(Context context,String localProfileId){
+        if(context==null)return;
+        Context app=appContext(context);
+        String key=cacheKey(app,databaseName(localProfileId));
+        synchronized(POOL_LOCK){
+            CampusNoticeStore removed=INSTANCES.remove(key);
+            if(removed!=null)removed.closeInternal();
+        }
+    }
+    /** Releases and closes all shared stores rooted in the given context's database directory. */
+    public static void closeAllForContext(Context context){
+        if(context==null)return;
+        Context app=appContext(context);
+        File probe=app.getDatabasePath("campus-notices-probe.db");
+        if(probe==null||probe.getParentFile()==null)return;
+        String dirPrefix=canonicalPath(probe.getParentFile());
+        if(!dirPrefix.endsWith(File.separator))dirPrefix=dirPrefix+File.separator;
+        synchronized(POOL_LOCK){
+            Iterator<Map.Entry<String,CampusNoticeStore>> it=INSTANCES.entrySet().iterator();
+            while(it.hasNext()){
+                Map.Entry<String,CampusNoticeStore> entry=it.next();
+                if(entry.getKey().startsWith(dirPrefix)){
+                    entry.getValue().closeInternal();
+                    it.remove();
+                }
+            }
+        }
+    }
+    @Override public void onConfigure(SQLiteDatabase db){
+        db.setForeignKeyConstraintsEnabled(true);
+        if(!db.isReadOnly())db.enableWriteAheadLogging();
+    }
     @Override public void onCreate(SQLiteDatabase db){
         db.execSQL("CREATE TABLE campus_notices (source TEXT NOT NULL,stable_id TEXT NOT NULL,title TEXT NOT NULL,published_ms INTEGER NOT NULL,body_html TEXT NOT NULL,original_url TEXT NOT NULL,images_json TEXT NOT NULL,attachments_json TEXT NOT NULL,is_read INTEGER NOT NULL DEFAULT 0 CHECK(is_read IN (0,1)),is_later INTEGER NOT NULL DEFAULT 0 CHECK(is_later IN (0,1)),refreshed_ms INTEGER NOT NULL,body_cached INTEGER NOT NULL DEFAULT 0 CHECK(body_cached IN (0,1)),body_text TEXT NOT NULL DEFAULT '',body_bytes INTEGER NOT NULL DEFAULT 0,read_at_ms INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(source,stable_id))");
         db.execSQL("CREATE INDEX campus_publication ON campus_notices(source,published_ms DESC,stable_id ASC)");
@@ -90,21 +150,21 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
     /** Rechecks content inside the write transaction; a response cannot revive an evicted/changed body. */
     public boolean saveSummaryIfCurrent(NoticeKey key,String expectedHash,long expectedGeneration,String configHash,String resultJson,long now){
         if(expectedHash==null||!expectedHash.matches("[a-f0-9]{64}")||configHash==null||!configHash.matches("[a-f0-9]{64}")||resultJson==null||resultJson.trim().isEmpty()||resultJson.getBytes(StandardCharsets.UTF_8).length>16384||now<0)throw new IllegalArgumentException("Invalid summary");
-        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{
+        SQLiteDatabase db=getWritableDatabase();db.beginTransactionNonExclusive();try{
             SummaryInput input=summaryInput(db,key);if(input==null||input.cacheGeneration!=expectedGeneration||!input.contentHash.equals(expectedHash))return false;
             ContentValues row=new ContentValues();row.put("source",key.source);row.put("stable_id",key.stableId);row.put("content_hash",expectedHash);row.put("config_hash",configHash);row.put("result_json",resultJson);row.put("generated_ms",now);
             if(db.insertWithOnConflict("notice_summaries",null,row,SQLiteDatabase.CONFLICT_REPLACE)==-1)throw new IllegalStateException("Summary persistence failed");db.setTransactionSuccessful();return true;
         }finally{db.endTransaction();}
     }
     private static long summaryGeneration(SQLiteDatabase db){try(Cursor c=db.rawQuery("SELECT generation FROM summary_control WHERE singleton=1",null)){if(!c.moveToFirst())throw new IllegalStateException("Missing summary generation");return c.getLong(0);}}
-    public int clearSummaries(){SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{int count=db.delete("notice_summaries",null,null);db.execSQL("UPDATE summary_control SET generation=generation+1 WHERE singleton=1");db.setTransactionSuccessful();return count;}finally{db.endTransaction();}}
+    public int clearSummaries(){SQLiteDatabase db=getWritableDatabase();db.beginTransactionNonExclusive();try{int count=db.delete("notice_summaries",null,null);db.execSQL("UPDATE summary_control SET generation=generation+1 WHERE singleton=1");db.setTransactionSuccessful();return count;}finally{db.endTransaction();}}
     public long summaryCount(){try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM notice_summaries",null)){c.moveToFirst();return c.getLong(0);}}
     public UpsertResult upsert(List<CampusNotice> notices,long refreshedAtMillis){return upsertInternal(notices,refreshedAtMillis,false);}
     /** Lightweight list refresh must not overwrite an existing cached body with an empty preview. */
     public UpsertResult upsertMetadata(List<CampusNotice> notices,long refreshedAtMillis){return upsertInternal(notices,refreshedAtMillis,true);}
     private UpsertResult upsertInternal(List<CampusNotice> notices,long refreshedAtMillis,boolean metadataOnly){
         if(notices==null||refreshedAtMillis<0)throw new IllegalArgumentException("Invalid refresh");
-        SQLiteDatabase db=getWritableDatabase();List<NoticeKey> inserted=new ArrayList<>();db.beginTransaction();
+        SQLiteDatabase db=getWritableDatabase();List<NoticeKey> inserted=new ArrayList<>();db.beginTransactionNonExclusive();
         try{for(CampusNotice notice:notices){if(notice==null)throw new IllegalArgumentException("Null notice");
             // Empty bodies are metadata, never proof that an article was successfully opened.
             boolean full=!metadataOnly&&!notice.bodyHtml.trim().isEmpty();
@@ -164,7 +224,7 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
     public boolean markUnread(NoticeKey key){return setRead(key,false);}
     public boolean setRead(NoticeKey key,boolean read){return setReadInternal(key,read,false);}
     private boolean setReadInternal(NoticeKey key,boolean read,boolean requireBody){
-        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{
+        SQLiteDatabase db=getWritableDatabase();db.beginTransactionNonExclusive();try{
             String where=KEY_WHERE+(requireBody?" AND body_cached=1 AND length(trim(body_html))>0":"");
             List<String> args=new ArrayList<>();args.add(read?"1":"0");args.add(Long.toString(System.currentTimeMillis()));Collections.addAll(args,keyArgs(key));
             // Only the transition to read starts its age; refreshing or reopening does not extend it.
@@ -174,18 +234,18 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
             enforce(db,System.currentTimeMillis());db.setTransactionSuccessful();return changed==1;
         }finally{db.endTransaction();}
     }
-    public boolean setLater(NoticeKey key,boolean later){SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{ContentValues v=new ContentValues();v.put("is_later",later?1:0);boolean changed=db.update("campus_notices",v,KEY_WHERE,keyArgs(key))==1;enforce(db,System.currentTimeMillis());db.setTransactionSuccessful();return changed;}finally{db.endTransaction();}}
+    public boolean setLater(NoticeKey key,boolean later){SQLiteDatabase db=getWritableDatabase();db.beginTransactionNonExclusive();try{ContentValues v=new ContentValues();v.put("is_later",later?1:0);boolean changed=db.update("campus_notices",v,KEY_WHERE,keyArgs(key))==1;enforce(db,System.currentTimeMillis());db.setTransactionSuccessful();return changed;}finally{db.endTransaction();}}
     public NoticeTag createTag(String name){String clean=tagName(name);SQLiteDatabase db=getWritableDatabase();ContentValues v=new ContentValues();v.put("name",clean);db.insertWithOnConflict("tags",null,v,SQLiteDatabase.CONFLICT_IGNORE);try(Cursor c=db.query("tags",new String[]{"id","name"},"name=? COLLATE NOCASE",new String[]{clean},null,null,null)){if(!c.moveToFirst())throw new IllegalStateException("Tag creation failed");return new NoticeTag(c.getLong(0),c.getString(1));}}
     public boolean renameTag(long tagId,String name){tagId(tagId);ContentValues v=new ContentValues();v.put("name",tagName(name));return getWritableDatabase().update("tags",v,"id=?",new String[]{Long.toString(tagId)})==1;}
-    public boolean deleteTag(long tagId){tagId(tagId);SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{boolean deleted=db.delete("tags","id=?",new String[]{Long.toString(tagId)})==1;enforce(db,System.currentTimeMillis());db.setTransactionSuccessful();return deleted;}finally{db.endTransaction();}}
+    public boolean deleteTag(long tagId){tagId(tagId);SQLiteDatabase db=getWritableDatabase();db.beginTransactionNonExclusive();try{boolean deleted=db.delete("tags","id=?",new String[]{Long.toString(tagId)})==1;enforce(db,System.currentTimeMillis());db.setTransactionSuccessful();return deleted;}finally{db.endTransaction();}}
     public List<NoticeTag> listTags(){List<NoticeTag> result=new ArrayList<>();try(Cursor c=getReadableDatabase().query("tags",new String[]{"id","name"},null,null,null,null,"name COLLATE NOCASE,id")){while(c.moveToNext())result.add(new NoticeTag(c.getLong(0),c.getString(1)));}return result;}
     public List<NoticeTag> tags(NoticeKey key){return tags(getReadableDatabase(),key);}
     public void setTags(NoticeKey key,Collection<Long> tagIds){
         if(tagIds==null)throw new IllegalArgumentException("Missing tag IDs");LinkedHashSet<Long> unique=new LinkedHashSet<>();for(Long id:tagIds){if(id==null)throw new IllegalArgumentException("Null tag ID");tagId(id);unique.add(id);}
-        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{requireNotice(db,key);for(Long id:unique)requireTag(db,id);db.delete("notice_tags",KEY_WHERE,keyArgs(key));for(Long id:unique)attach(db,key,id);enforce(db,System.currentTimeMillis());db.setTransactionSuccessful();}finally{db.endTransaction();}
+        SQLiteDatabase db=getWritableDatabase();db.beginTransactionNonExclusive();try{requireNotice(db,key);for(Long id:unique)requireTag(db,id);db.delete("notice_tags",KEY_WHERE,keyArgs(key));for(Long id:unique)attach(db,key,id);enforce(db,System.currentTimeMillis());db.setTransactionSuccessful();}finally{db.endTransaction();}
     }
-    public boolean addTag(NoticeKey key,long tagId){tagId(tagId);SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{requireNotice(db,key);requireTag(db,tagId);boolean added=attach(db,key,tagId)!=-1;db.setTransactionSuccessful();return added;}finally{db.endTransaction();}}
-    public boolean removeTag(NoticeKey key,long tagId){tagId(tagId);SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{boolean removed=db.delete("notice_tags",KEY_WHERE+" AND tag_id=?",new String[]{key.source,key.stableId,Long.toString(tagId)})==1;enforce(db,System.currentTimeMillis());db.setTransactionSuccessful();return removed;}finally{db.endTransaction();}}
+    public boolean addTag(NoticeKey key,long tagId){tagId(tagId);SQLiteDatabase db=getWritableDatabase();db.beginTransactionNonExclusive();try{requireNotice(db,key);requireTag(db,tagId);boolean added=attach(db,key,tagId)!=-1;db.setTransactionSuccessful();return added;}finally{db.endTransaction();}}
+    public boolean removeTag(NoticeKey key,long tagId){tagId(tagId);SQLiteDatabase db=getWritableDatabase();db.beginTransactionNonExclusive();try{boolean removed=db.delete("notice_tags",KEY_WHERE+" AND tag_id=?",new String[]{key.source,key.stableId,Long.toString(tagId)})==1;enforce(db,System.currentTimeMillis());db.setTransactionSuccessful();return removed;}finally{db.endTransaction();}}
     private static long attach(SQLiteDatabase db,NoticeKey key,long tagId){ContentValues v=new ContentValues();v.put("source",key.source);v.put("stable_id",key.stableId);v.put("tag_id",tagId);return db.insertWithOnConflict("notice_tags",null,v,SQLiteDatabase.CONFLICT_IGNORE);}
     private static void requireNotice(SQLiteDatabase db,NoticeKey key){try(Cursor c=db.query("campus_notices",new String[]{"stable_id"},KEY_WHERE,keyArgs(key),null,null,null)){if(!c.moveToFirst())throw new IllegalArgumentException("Unknown notice");}}
     private static void requireTag(SQLiteDatabase db,long id){try(Cursor c=db.query("tags",new String[]{"id"},"id=?",new String[]{Long.toString(id)},null,null,null)){if(!c.moveToFirst())throw new IllegalArgumentException("Unknown tag");}}
@@ -193,13 +253,13 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
     private static String tagName(String name){String value=NoticeKey.requireText(name,"tag name").trim();if(value.length()>128)throw new IllegalArgumentException("Tag name too long");return value;}
     private static List<NoticeTag> tags(SQLiteDatabase db,NoticeKey key){List<NoticeTag> result=new ArrayList<>();try(Cursor c=db.rawQuery("SELECT t.id,t.name FROM tags t JOIN notice_tags nt ON nt.tag_id=t.id WHERE nt.source=? AND nt.stable_id=? ORDER BY t.name COLLATE NOCASE,t.id",keyArgs(key))){while(c.moveToNext())result.add(new NoticeTag(c.getLong(0),c.getString(1)));}return result;}
     public RetentionPolicy getRetentionPolicy(){return policy(getReadableDatabase());}
-    public CacheStats setRetentionPolicy(RetentionPolicy policy){if(policy==null)throw new IllegalArgumentException("Missing policy");SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{ContentValues v=new ContentValues();v.put("max_entries",policy.maxCachedEntries);v.put("max_body_bytes",policy.maxBodyBytes);v.put("read_retention_ms",policy.readRetentionMillis);db.update("cache_policy",v,"singleton=1",null);enforce(db,System.currentTimeMillis());CacheStats result=stats(db);db.setTransactionSuccessful();return result;}finally{db.endTransaction();}}
+    public CacheStats setRetentionPolicy(RetentionPolicy policy){if(policy==null)throw new IllegalArgumentException("Missing policy");SQLiteDatabase db=getWritableDatabase();db.beginTransactionNonExclusive();try{ContentValues v=new ContentValues();v.put("max_entries",policy.maxCachedEntries);v.put("max_body_bytes",policy.maxBodyBytes);v.put("read_retention_ms",policy.readRetentionMillis);db.update("cache_policy",v,"singleton=1",null);enforce(db,System.currentTimeMillis());CacheStats result=stats(db);db.setTransactionSuccessful();return result;}finally{db.endTransaction();}}
     public CacheStats stats(){return stats(getReadableDatabase());}
     public int enforceRetention(){return enforceRetention(System.currentTimeMillis());}
-    public int enforceRetention(long nowMillis){if(nowMillis<0)throw new IllegalArgumentException("Invalid cleanup time");SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{int cleared=enforce(db,nowMillis);db.setTransactionSuccessful();return cleared;}finally{db.endTransaction();}}
+    public int enforceRetention(long nowMillis){if(nowMillis<0)throw new IllegalArgumentException("Invalid cleanup time");SQLiteDatabase db=getWritableDatabase();db.beginTransactionNonExclusive();try{int cleared=enforce(db,nowMillis);db.setTransactionSuccessful();return cleared;}finally{db.endTransaction();}}
     public int clearReadBodies(){return clearBodiesWhere("body_cached=1 AND is_read=1 AND NOT "+PROTECTED);}
     public int clearBodies(){return clearBodiesWhere("body_cached=1");}
-    private int clearBodiesWhere(String where){SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{int cleared=db.update("campus_notices",emptyBody(),where,null);db.setTransactionSuccessful();return cleared;}finally{db.endTransaction();}}
+    private int clearBodiesWhere(String where){SQLiteDatabase db=getWritableDatabase();db.beginTransactionNonExclusive();try{int cleared=db.update("campus_notices",emptyBody(),where,null);db.setTransactionSuccessful();return cleared;}finally{db.endTransaction();}}
     public Set<String> cachedImageUrls(){SQLiteDatabase db=getReadableDatabase();db.beginTransactionNonExclusive();try{Set<String> urls=new LinkedHashSet<>();List<NoticeKey> keys=new ArrayList<>();try(Cursor c=db.query("campus_notices",new String[]{"source","stable_id"},"body_cached=1",null,null,null,null)){while(c.moveToNext())keys.add(NoticeKey.stored(c.getString(0),c.getString(1)));}for(NoticeKey key:keys){try{JSONArray a=new JSONArray(readText(db,key,"images_json"));for(int i=0;i<a.length();i++)urls.add(a.getString(i));}catch(JSONException e){throw new IllegalStateException("Corrupt image metadata",e);}}db.setTransactionSuccessful();return Collections.unmodifiableSet(urls);}finally{db.endTransaction();}}
     private static RetentionPolicy policy(SQLiteDatabase db){try(Cursor c=db.rawQuery("SELECT max_entries,max_body_bytes,read_retention_ms FROM cache_policy WHERE singleton=1",null)){if(!c.moveToFirst())throw new IllegalStateException("Cache policy missing");return new RetentionPolicy(c.getInt(0),c.getLong(1),c.getLong(2));}}
     private static CacheStats stats(SQLiteDatabase db){try(Cursor c=db.rawQuery("SELECT COUNT(*),COALESCE(SUM(body_cached),0),COALESCE(SUM(body_bytes),0) FROM campus_notices",null)){c.moveToFirst();return new CacheStats(c.getLong(0),c.getLong(1),c.getLong(2));}}
@@ -231,5 +291,8 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
     private static String string(Cursor c,String col){return c.getString(c.getColumnIndexOrThrow(col));}
     private static long number(Cursor c,String col){return c.getLong(c.getColumnIndexOrThrow(col));}
     private static String[] keyArgs(NoticeKey key){if(key==null)throw new IllegalArgumentException("Missing key");return new String[]{key.source,key.stableId};}
+    private static Context appContext(Context context){Context app=context.getApplicationContext();return app!=null?app:context;}
+    private static String cacheKey(Context app,String dbName){File file=app.getDatabasePath(dbName);return file==null?dbName:canonicalPath(file);}
+    private static String canonicalPath(File file){try{return file.getCanonicalPath();}catch(IOException ignored){return file.getAbsolutePath();}}
     private static String databaseName(String profile){NoticeKey.requireText(profile,"localProfileId");return "campus-notices-"+Hashes.sha256Hex(profile)+".db";}
 }

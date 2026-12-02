@@ -61,10 +61,12 @@ public class AiUiTest {
             return privateFiles;
         }
         void dispose(){
-            if(databases==null)return;
-            File[] files=databases.listFiles();
-            if(files!=null)for(File file:files)if(file.isFile())file.delete();
-            databases.delete();
+            if(databases!=null){
+                CampusNoticeStore.closeAllForContext(this);
+                File[] files=databases.listFiles();
+                if(files!=null)for(File file:files)if(file.isFile())file.delete();
+                databases.delete();
+            }
             if(privateFiles!=null){File[] policyFiles=privateFiles.listFiles();if(policyFiles!=null)for(File file:policyFiles)if(file.isFile())file.delete();privateFiles.delete();}
         }
     }
@@ -118,7 +120,7 @@ public class AiUiTest {
         Button generate=(Button)findText(activity,"重新生成（需要再次确认）");
         assertNotNull(generate);assertFalse(generate.isEnabled());
         assertNotNull(findText(activity,"AI 生成已关闭；可在服务设置启用。已有缓存仍可查看。"));
-        try(CampusNoticeStore store=new CampusNoticeStore(app,"local")){
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,"local")){
             CachedNotice unchanged=store.find(key);assertFalse(unchanged.read);assertTrue(unchanged.later);
             assertEquals(1,store.summaryCount());
         }
@@ -129,7 +131,7 @@ public class AiUiTest {
         seedCachedSummary(false);AiSummaryActivity activity=openSummary();
         Button accept=(Button)findText(activity,"采纳标签：志愿实践");assertNotNull(accept);accept.performClick();awaitTask(activity);
         assertNotNull(findText(activity,"已采纳：志愿实践"));
-        try(CampusNoticeStore store=new CampusNoticeStore(app,"local")){
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,"local")){
             CachedNotice saved=store.find(key);assertFalse(saved.read);assertTrue(saved.later);
             List<String> names=new ArrayList<>();for(org.campusreader.notices.NoticeTag tag:store.tags(key))names.add(tag.name);
             assertTrue(names.contains("个人标签"));assertTrue(names.contains("志愿实践"));assertEquals(2,names.size());
@@ -153,28 +155,28 @@ public class AiUiTest {
         new PolicyLibrary(app,"local").clear();
         shadowOf(Looper.getMainLooper()).idleFor(500,TimeUnit.MILLISECONDS);awaitTask(activity);
         assertFalse(dialog.isShowing());assertNull(findText(activity,"采纳标签：志愿实践"));
-        try(CampusNoticeStore store=new CampusNoticeStore(app,"local")){assertEquals(0,store.summaryCount());assertTrue(store.find(key).later);}
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,"local")){assertEquals(0,store.summaryCount());assertTrue(store.find(key).later);}
         assertNoAttemptOrCampusConnection();
     }
 
     @Test public void changedNoticeCannotApplyOldSuggestedTag()throws Exception{
         seedCachedSummary(false);AiSummaryActivity activity=openSummary();
-        try(CampusNoticeStore store=new CampusNoticeStore(app,"local")){store.upsert(Collections.singletonList(notice("<p>活动取消，请勿报名。</p>")),300);}
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,"local")){store.upsert(Collections.singletonList(notice("<p>活动取消，请勿报名。</p>")),300);}
         ((Button)findText(activity,"采纳标签：志愿实践")).performClick();awaitTask(activity);
         assertNotNull(findText(activity,"资料已变化或标签未能保存，请返回后重新检查。"));
-        try(CampusNoticeStore store=new CampusNoticeStore(app,"local")){assertEquals(1,store.tags(key).size());assertEquals("个人标签",store.tags(key).get(0).name);}
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,"local")){assertEquals(1,store.tags(key).size());assertEquals("个人标签",store.tags(key).get(0).name);}
         assertNoAttemptOrCampusConnection();
     }
 
     @Test public void metadataOnlyNoticeExplainsMissingBodyWithoutGenerating()throws Exception{
-        try(CampusNoticeStore store=new CampusNoticeStore(app,"local")){
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,"local")){
             store.upsertMetadata(Collections.singletonList(notice("")),100);
         }
         AiSummaryActivity activity=openSummary();
         assertNotNull(findText(activity,"正文未缓存或没有可用文字"));
         assertNotNull(findText(activity,"请返回通知重新获取正文。图片通知和附件不参与本版摘要。"));
         Button generate=(Button)findText(activity,"生成摘要");assertNotNull(generate);assertFalse(generate.isEnabled());
-        try(CampusNoticeStore store=new CampusNoticeStore(app,"local")){
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,"local")){
             assertFalse(store.find(key).read);assertEquals(0,store.summaryCount());
         }
         assertNoAttemptOrCampusConnection();
@@ -187,7 +189,7 @@ public class AiUiTest {
         try{cancel.check();fail("Leaving must cancel the in-flight call");}catch(java.io.IOException expected){assertEquals("CANCELLED",expected.getMessage());}
         controller.start().resume();awaitTask(activity);
         assertNotNull(findText(activity,AiSummaryActivity.LEAVING_NOTICE));assertNotNull(findText(activity,"报名志愿活动，11月5日截止。"));
-        try(CampusNoticeStore store=new CampusNoticeStore(app,"local")){assertFalse(store.find(key).read);assertTrue(store.find(key).later);assertEquals(1,store.tags(key).size());assertEquals(1,store.summaryCount());}
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,"local")){assertFalse(store.find(key).read);assertTrue(store.find(key).later);assertEquals(1,store.tags(key).size());assertEquals(1,store.summaryCount());}
         assertNoAttemptOrCampusConnection();
     }
 
@@ -197,7 +199,7 @@ public class AiUiTest {
         PolicyLibrary library=new PolicyLibrary(app,"local");
         if(policy)library.add(new PolicyLibrary.Metadata("志愿活动办法","合成发布方","测试版","","","全体学生","待核验","合成资料.txt"),
                 Collections.singletonList("志愿活动材料提交说明。参加志愿活动需提供申请材料。"));
-        try(CampusNoticeStore store=new CampusNoticeStore(app,"local")){
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,"local")){
             store.upsert(Collections.singletonList(notice("<p>报名志愿活动，11月5日截止。</p>")),100);store.setLater(key,true);
             store.addTag(key,store.createTag("个人标签").id);SummaryInput input=store.summaryInput(key);
             AiEvidence.Snapshot evidence=AiEvidence.build(input,library.snapshot(),Collections.singletonList("个人标签"));

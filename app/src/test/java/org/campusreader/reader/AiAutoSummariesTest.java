@@ -17,7 +17,7 @@ public class AiAutoSummariesTest {
     private AiUiTest.ShortPathApplication app;private AiSettings settings;private SharedPreferences prefs;private NoticeKey key;private SummaryInput input;
     @Before public void before(){app=(AiUiTest.ShortPathApplication)RuntimeEnvironment.getApplication();app.getSharedPreferences("reader-local",0).edit().putString(ReaderPreferences.lastProfileKey(),"local").commit();
         prefs=app.getSharedPreferences("reader-ai-"+SummaryInput.hash("local"),0);prefs.edit().clear().putBoolean("enabled",true).putString("endpoint","https://api.example.org/v1/chat/completions").putString("model","synthetic").commit();settings=new AiSettings(app,"local");key=CampusNoticeStore.summaryKey("synthetic-queue","one");
-        try(CampusNoticeStore store=new CampusNoticeStore(app,"local")){store.upsert(Collections.singletonList(new CampusNotice(key,"Private synthetic title",10,"<p>Private synthetic body.</p>","https://portal.example.org/one",Collections.emptyList(),Collections.emptyList())),100);input=store.summaryInput(key);}
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,"local")){store.upsert(Collections.singletonList(new CampusNotice(key,"Private synthetic title",10,"<p>Private synthetic body.</p>","https://portal.example.org/one",Collections.emptyList(),Collections.emptyList())),100);input=store.summaryInput(key);}
     }
     @After public void after(){AiAutoSummaries.finishAttempt(app,"local",key,input.contentHash,"uncertain");app.dispose();}
     @Test public void legacyServiceDoesNotSilentlyAuthorizeAutomaticSending(){assertTrue(settings.enabled());assertFalse(settings.automaticEnabled());assertFalse(settings.automaticPolicies());}
@@ -50,12 +50,12 @@ public class AiAutoSummariesTest {
     }
     @Test public void policyExcludedCacheRemainsReadableAfterDisablingAi()throws Exception{
         PolicyLibrary library=new PolicyLibrary(app,"local");library.add(new PolicyLibrary.Metadata("Private synthetic policy","","","","","synthetic","待核验","local.txt"),Collections.singletonList("Private synthetic body rules and policy."));
-        try(CampusNoticeStore store=new CampusNoticeStore(app,"local")){input=store.summaryInput(key);}
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,"local")){input=store.summaryInput(key);}
         settings.configureAutomation(true,false);AiEvidence.Snapshot context=AiAutoSummaries.context(input,library.snapshot(),false);AiEvidence.Unit unit=context.unit("N2");
         JSONObject raw=new JSONObject().put("schema",3).put("overview",new JSONObject().put("text",unit.text).put("refs",new JSONArray().put(new JSONObject().put("id",unit.id).put("quote",unit.text))))
                 .put("points",new JSONArray()).put("tags",new JSONArray()).put("policy_links",new JSONArray());
         AiBriefSummary brief=AiBriefSummary.parse(raw.toString(),context);
-        try(CampusNoticeStore store=new CampusNoticeStore(app,"local")){assertTrue(store.saveSummaryIfCurrent(key,input.contentHash,input.cacheGeneration,AiAutoSummaries.cacheHash(context,settings.cacheConfig()),brief.json,200));}
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,"local")){assertTrue(store.saveSummaryIfCurrent(key,input.contentHash,input.cacheGeneration,AiAutoSummaries.cacheHash(context,settings.cacheConfig()),brief.json,200));}
         settings.disable();AiSummaryPresentation.Cached cached=AiSummaryPresentation.loadCached(app,"local",key);assertNotNull(cached);assertEquals(unit.text,cached.snippet);assertEquals(0,settings.usedToday());
     }
 }

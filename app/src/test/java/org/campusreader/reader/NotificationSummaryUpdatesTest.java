@@ -29,7 +29,7 @@ public class NotificationSummaryUpdatesTest {
         assertTrue(profile.startsWith("campus:"));assertEquals(profile,CampusSyncEngine.currentProfile());
         context.getSharedPreferences("reader-settings",0).edit().clear().commit();context.getSharedPreferences("keyword-rules",0).edit().clear().commit();
         context.getSharedPreferences("notification-delivery",0).edit().clear().commit();
-        store=new CampusNoticeStore(context,profile);store.setRetentionPolicy(new RetentionPolicy(100,5L<<20,-1));key=NoticeKey.portalId("fixture","summary-notification");
+        store=CampusNoticeStore.forProfile(context,profile);store.setRetentionPolicy(new RetentionPolicy(100,5L<<20,-1));key=NoticeKey.portalId("fixture","summary-notification");
         store.upsert(Collections.singletonList(new CampusNotice(key,"志愿服务通知",System.currentTimeMillis(),"<p>请报名志愿活动。</p>","https://portal.example.edu/news",Collections.emptyList(),Collections.emptyList())),System.currentTimeMillis());input=store.summaryInput(key);
         AiEvidence.Snapshot evidence=AiAutoSummaries.context(input,new PolicyLibrary.Snapshot(0,Collections.emptyList()),false);AiEvidence.Unit unit=null;for(AiEvidence.Unit item:evidence.units)if(item.text.contains("请报名志愿活动。"))unit=item;assertNotNull(unit);
         JSONObject overview=new JSONObject().put("text","报名志愿活动。").put("refs",new JSONArray().put(new JSONObject().put("id",unit.id).put("quote","请报名志愿活动。")));

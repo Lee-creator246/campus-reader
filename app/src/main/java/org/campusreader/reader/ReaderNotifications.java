@@ -76,7 +76,7 @@ public final class ReaderNotifications {
             noteForegroundBaseline(context,result.profile);
             NotificationHistory.record(context,result.profile,NotificationHistory.Reason.INITIAL_SYNC,null,null,null,null);return;
         }
-        try(CampusNoticeStore store=new CampusNoticeStore(context,result.profile)){
+        try{CampusNoticeStore store=CampusNoticeStore.forProfile(context,result.profile);
             KeywordRules rules=KeywordRules.loadStrict(context,result.profile);
             NoticeQuery visibleUnread=rules.apply(NoticeQuery.builder(CampusPortalParser.SOURCE).unreadOnly(true),false).build();
             List<Candidate> normal=new ArrayList<>(),priority=new ArrayList<>();

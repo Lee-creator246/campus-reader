@@ -74,7 +74,7 @@ public class AiBriefSummaryTest {
         AiUiTest.ShortPathApplication app=(AiUiTest.ShortPathApplication)RuntimeEnvironment.getApplication();app.getSharedPreferences("reader-local",0).edit().putString(ReaderPreferences.lastProfileKey(),"local").commit();
         app.getSharedPreferences("reader-ai-"+SummaryInput.hash("local"),0).edit().clear().commit();
         NoticeKey key=CampusNoticeStore.summaryKey("synthetic-brief","one");AiBriefSummary summary=AiBriefSummary.parse(raw("仅限本科生参加。",context.unit("N2").text).toString(),context);
-        try(CampusNoticeStore store=new CampusNoticeStore(app,"local")){
+        try(CampusNoticeStore store=CampusNoticeStore.forProfile(app,"local")){
             store.upsert(Collections.singletonList(new CampusNotice(key,input.title,10,"<p>"+input.bodyText+"</p>","https://portal.example.org/one",Collections.emptyList(),Collections.emptyList())),100);
             Activity activity=Robolectric.buildActivity(Activity.class).setup().get();LinearLayout page=new LinearLayout(activity);page.setOrientation(LinearLayout.VERTICAL);activity.setContentView(page);
             AiSummaryPresentation.render(page,activity,"local",key,new AiSummaryPresentation.Cached(summary,null,context,store.summaryInput(key),200,0));

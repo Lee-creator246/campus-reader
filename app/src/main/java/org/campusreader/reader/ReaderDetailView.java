@@ -59,7 +59,8 @@ final class ReaderDetailView {
         final String p = activity.profile;
         final int token = activity.generation;
         activity.worker.execute(() -> {
-            try (CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
+            try {
+                CampusNoticeStore store = CampusNoticeStore.forProfile(activity, p);
                 CachedNotice cached = store.find(key);
                 if (cached != null) {
                     activity.ui(token, () -> show(cached));
@@ -350,7 +351,8 @@ final class ReaderDetailView {
                         activity, "正在刷新或认证，请稍后重新获取正文。", Toast.LENGTH_SHORT).show());
                 return;
             }
-            try (SyncGate.Lease ignored = lease; CampusNoticeStore store = new CampusNoticeStore(activity, p)) {
+            try (SyncGate.Lease ignored = lease) {
+                CampusNoticeStore store = CampusNoticeStore.forProfile(activity, p);
                 ReaderHttp.RequestGuard guard = new ReaderHttp.RequestGuard(p, campus, Thread.currentThread(), cancelled);
                 guard.check();
                 CampusNotice notice = null;

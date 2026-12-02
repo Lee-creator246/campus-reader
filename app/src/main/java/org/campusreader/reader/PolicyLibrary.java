@@ -102,10 +102,9 @@ public final class PolicyLibrary {
             if(data.length>MAX_LIBRARY_BYTES)throw new IllegalArgumentException("资料库已达到本机容量上限");
             // Fail closed: old outputs and in-flight generations are invalid before any policy change.
             new AiSettings(context,profile).invalidateRequests();
-            try(CampusNoticeStore store=new CampusNoticeStore(context,profile)){
-                AiCoreCache.preserve(store,new AiSettings(context,profile).cacheConfig(),read());
-                store.clearSummaries();
-            }
+            CampusNoticeStore store=CampusNoticeStore.forProfile(context,profile);
+            AiCoreCache.preserve(store,new AiSettings(context,profile).cacheConfig(),read());
+            store.clearSummaries();
             // A cancelled verification may follow a successful disk commit. Never leave the
             // pre-commit snapshot in memory; the next reader must discover actual disk state.
             CACHE.remove(file.getBaseFile().getAbsolutePath());

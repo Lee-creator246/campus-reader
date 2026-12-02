@@ -34,7 +34,7 @@ public final class AiSummaryPresentation {
     private AiSummaryPresentation(){}
     public static Cached loadCached(Context c,String profile,NoticeKey key){
         if(!AiProfile.owns(c,profile))return null;
-        try(CampusNoticeStore store=new CampusNoticeStore(c,profile)){
+        try{CampusNoticeStore store=CampusNoticeStore.forProfile(c,profile);
             SummaryInput input=store.summaryInput(key);if(input==null)return null;
             AiSettings settings=new AiSettings(c,profile);AiSettings.Config config=settings.cacheConfig();
             String memoKey=profile+"|"+key.source+"|"+key.stableId+"|"+input.contentHash+"|"+input.cacheGeneration+"|"+config.revision;
@@ -122,7 +122,7 @@ public final class AiSummaryPresentation {
     }
     private static boolean current(Activity activity,String profile,NoticeKey key,Cached cached){
         if(activity.isDestroyed()||!AiProfile.owns(activity,profile)||new AiSettings(activity,profile).revision()!=cached.settingsRevision)return false;
-        try(CampusNoticeStore store=new CampusNoticeStore(activity,profile)){SummaryInput now=store.summaryInput(key);if(now==null||now.cacheGeneration!=cached.source.cacheGeneration||!now.contentHash.equals(cached.source.contentHash))return false;
+        try{CampusNoticeStore store=CampusNoticeStore.forProfile(activity,profile);SummaryInput now=store.summaryInput(key);if(now==null||now.cacheGeneration!=cached.source.cacheGeneration||!now.contentHash.equals(cached.source.contentHash))return false;
             return cached.context.policyCount()==0||new PolicyLibrary(activity,profile).isCurrent(cached.context.libraryRevision);
         }catch(RuntimeException unavailable){return false;}
     }

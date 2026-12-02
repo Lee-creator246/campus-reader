@@ -11,9 +11,8 @@ public final class ImageCacheMaintenance {
     private static File directory(Context c,String p){return new File(c.getCacheDir(),"images-"+RssParser.digest(p));}
     public static void prune(Context c,String profile) {
         Set<String> keep=new HashSet<>();
-        try(CampusNoticeStore store=new CampusNoticeStore(c,profile)) {
-            for(String url:store.cachedImageUrls())keep.add(RssParser.digest(url));
-        }
+        CampusNoticeStore store=CampusNoticeStore.forProfile(c,profile);
+        for(String url:store.cachedImageUrls())keep.add(RssParser.digest(url));
         synchronized(LOCK) {
             File[] files=directory(c,profile).listFiles();if(files==null)return;
             long limit=new ReaderPreferences(c).getImageCacheLimitBytes(),total=0;

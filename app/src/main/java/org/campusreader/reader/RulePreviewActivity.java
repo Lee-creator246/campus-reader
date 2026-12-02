@@ -32,7 +32,7 @@ public final class RulePreviewActivity extends Activity {
     private boolean ownsProfile(){if(profile==null)return false;String current=CampusSyncEngine.currentProfile();if(current.isEmpty())current=getSharedPreferences("reader-local",MODE_PRIVATE).getString(ReaderPreferences.lastProfileKey(),"local");return profile.equals(current);}
     @Override public void onResume(){super.onResume();if(!ownsProfile())finish();}
     private void load(){
-        try(CampusNoticeStore store=new CampusNoticeStore(this,profile)){
+        try{CampusNoticeStore store=CampusNoticeStore.forProfile(this,profile);
             NoticeQuery blocked=NoticeQuery.builder(null).priorityKeywords(rules.blockedEnabled?rules.blockedWords:Collections.emptyList()).page(30,0).build();
             NoticeQuery priority=rules.apply(NoticeQuery.builder(null).page(30,0),true).build();
             long total=store.count(NoticeQuery.builder(null).build()),hidden=store.count(blocked),focused=store.count(priority);
