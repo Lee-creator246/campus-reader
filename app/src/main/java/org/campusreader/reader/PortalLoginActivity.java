@@ -25,7 +25,7 @@ public class PortalLoginActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private String profile,site,account;
-    private boolean automatic,manage,resumed,closed,submitting,submitted,checking,owned;
+    private boolean automatic,manage,resumed,closed,submitting,submitted,checking,owned,pageLoaded;
     private long generation;
     private volatile long attempt;
 
@@ -88,8 +88,8 @@ public class PortalLoginActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request){return navigate(request.getUrl().toString());}
             @Override public boolean shouldOverrideUrlLoading(WebView v,String url){return navigate(url);}
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest request){return CampusSite.allowsLoginUrl(request.getUrl().toString())?null:new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));}
-            @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){form=null;nativeForm.setVisibility(View.GONE);formScroll.setVisibility(View.GONE);}
-            @Override public void onPageFinished(WebView v,String url){if(!live())return;if(CampusSite.allowsPortalUrl(url)){verify(false);return;}probe();}
+            @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){pageLoaded=false;form=null;nativeForm.setVisibility(View.GONE);formScroll.setVisibility(View.GONE);}
+            @Override public void onPageFinished(WebView v,String url){if(!live())return;pageLoaded=true;if(CampusSite.allowsPortalUrl(url)){verify(false);return;}probe();}
             @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError error){h.cancel();pending=null;setStatus("认证页面证书验证失败，已停止登录。");if(automatic)finish();}
             @Override public void onReceivedError(WebView v,WebResourceRequest request,WebResourceError error){if(request.isForMainFrame()){
                 int code=error.getErrorCode();
@@ -165,12 +165,12 @@ public class PortalLoginActivity extends Activity {
         setResult(RESULT_CANCELED,new Intent().putExtra(EXTRA_NETWORK_FAILED,true));finish();
     }
     private boolean live(){return !closed&&resumed&&!isFinishing()&&site.equals(CampusSite.scopeId())&&profile.equals(PortalAccess.currentProfile(this))&&PortalAccess.isReady(this)&&prefs.getPortalGeneration()==generation;}
-    @Override protected void onResume(){super.onResume();resumed=true;if(web!=null&&web.getUrl()==null&&live())web.loadUrl(upgradeLoginUrl(PortalAccess.loginUrl()));}
-    @Override protected void onPause(){cancelled.set(true);resumed=false;cancelPending();if(web!=null)web.stopLoading();super.onPause();if(!isFinishing())finish();}
+    @Override protected void onResume(){super.onResume();if(!closed)cancelled.set(false);resumed=true;if(web!=null&&(!pageLoaded||web.getUrl()==null)&&live())web.loadUrl(upgradeLoginUrl(PortalAccess.loginUrl()));}
+    @Override protected void onPause(){cancelled.set(true);resumed=false;automatic=false;cancelPending();if(web!=null)web.stopLoading();super.onPause();}
     @Override protected void onDestroy(){cancelled.set(true);closed=true;pending=null;launchCredentials=null;handler.removeCallbacksAndMessages(null);worker.shutdownNow();if(password!=null)password.setText("");if(web!=null){web.stopLoading();web.destroy();web=null;}if(lease!=null)lease.close();if(owned)PortalSessionCoordinator.finished(profile);super.onDestroy();}
     private int dp(int value){return (int)(getResources().getDisplayMetrics().density*value+.5f);}
     private TextView text(String value,int size){TextView v=new TextView(this);v.setText(value);v.setTextSize(size);v.setTextColor(ReaderUi.INK);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
     private EditText field(String hint,int type){EditText v=new EditText(this);v.setHint(hint);v.setTextSize(16);v.setSingleLine(true);v.setInputType(type);v.setSaveEnabled(false);if(Build.VERSION.SDK_INT>=26)v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);nativeForm.addView(v,new LinearLayout.LayoutParams(-1,dp(52)));return v;}
     private void setStatus(String value){if(status!=null)status.setText(value);}
-    private void cancelPending(){pending=null;attempt++;}
+    private void cancelPending(){pending=null;launchCredentials=null;launchRemember=false;attempt++;}
 }

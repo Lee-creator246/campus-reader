@@ -19,6 +19,9 @@ public class PortalLoginLayoutTest {
     private Object field(PortalLoginActivity a,String name)throws Exception{
         java.lang.reflect.Field f=PortalLoginActivity.class.getDeclaredField(name);f.setAccessible(true);return f.get(a);
     }
+    private void setField(PortalLoginActivity a,String name,Object value)throws Exception{
+        java.lang.reflect.Field f=PortalLoginActivity.class.getDeclaredField(name);f.setAccessible(true);f.set(a,value);
+    }
     @Test public void keyboardSizedWindowKeepsFormScrollableAndFooterReachable()throws Exception{
         PortalLoginActivity a=Robolectric.buildActivity(PortalLoginActivity.class).get();
         try{
@@ -37,5 +40,47 @@ public class PortalLoginLayoutTest {
             ((CheckBox)field(a,"remember")).setChecked(false);
             assertEquals("仅本次登录",((Button)field(a,"submit")).getText().toString());
         }finally{a.onDestroy();}
+    }
+    @Test public void onPauseCancelsPendingCredentialsWithoutFinishingAndResumesCleanly()throws Exception{
+        org.campusreader.config.CampusSite.install(org.campusreader.config.BuptPreset.profile());
+        PortalLoginActivity a=Robolectric.buildActivity(PortalLoginActivity.class).get();
+        try{
+            setField(a,"account","student-test");
+            setField(a,"site",org.campusreader.config.CampusSite.scopeId());
+            setField(a,"profile",MediaSafety.readerProfile("student-test"));
+            ReaderPreferences prefs=new ReaderPreferences(a);
+            setField(a,"prefs",prefs);
+            setField(a,"generation",prefs.getPortalGeneration());
+            java.lang.reflect.Method build=PortalLoginActivity.class.getDeclaredMethod("build");build.setAccessible(true);build.invoke(a);
+            setField(a,"resumed",true);setField(a,"pageLoaded",true);setField(a,"automatic",true);
+            setField(a,"attempt",1L);
+            setField(a,"pending",new PortalCredentialStore.Credentials("student-test","synthetic-secret","binding"));
+            setField(a,"launchCredentials",new PortalCredentialStore.Credentials("student-test","synthetic-launch",""));
+            setField(a,"launchRemember",true);
+            setField(a,"form",new org.json.JSONObject().put("page","https://auth.bupt.edu.cn/authserver/login").put("action","https://auth.bupt.edu.cn/authserver/login").put("id","fm1").put("method","post").put("users",1).put("passwords",1).put("execution",true).put("event",true));
+            ((EditText)field(a,"password")).setText("synthetic-typed");
+
+            a.onPause();
+            assertFalse(a.isFinishing());
+            assertNull(field(a,"pending"));
+            assertNull(field(a,"launchCredentials"));
+            assertFalse((Boolean)field(a,"launchRemember"));
+            assertFalse((Boolean)field(a,"resumed"));
+            assertFalse((Boolean)field(a,"automatic"));
+            assertTrue(((java.util.concurrent.atomic.AtomicBoolean)field(a,"cancelled")).get());
+            assertEquals(2L,((Long)field(a,"attempt")).longValue());
+
+            java.lang.reflect.Method submit=PortalLoginActivity.class.getDeclaredMethod("submit",boolean.class);submit.setAccessible(true);
+            submit.invoke(a,false);
+            assertNull(field(a,"pending"));
+            assertFalse((Boolean)field(a,"submitted"));
+            assertFalse((Boolean)field(a,"submitting"));
+            assertEquals(2L,((Long)field(a,"attempt")).longValue());
+
+            a.onResume();
+            assertFalse(a.isFinishing());
+            assertTrue((Boolean)field(a,"resumed"));
+            assertFalse(((java.util.concurrent.atomic.AtomicBoolean)field(a,"cancelled")).get());
+        }finally{a.onDestroy();org.campusreader.config.CampusSite.clear();PortalAccess.invalidate();}
     }
 }
