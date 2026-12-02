@@ -448,6 +448,10 @@ public class ReaderActivity extends Activity {
     }
 
     protected void refresh(boolean loadMore) {
+        refresh(loadMore, false);
+    }
+
+    void refresh(boolean loadMore, boolean forceBodyRefresh) {
         if (busy) return;
         final boolean campus = CampusPortalParser.SOURCE.equals(source);
         if (campus && !CampusConfiguration.isConfigured()) {
@@ -472,7 +476,7 @@ public class ReaderActivity extends Activity {
         final SubscriptionManager.Subscription subscription = subscriptions.find(s);
         refreshingProfile = p;
         refreshingSource = s;
-        refreshMessage = loadMore ? "正在加载下一页…" : campus ? "正在检查门户…" : "正在更新订阅…";
+        refreshMessage = loadMore ? "正在加载下一页…" : campus ? (forceBodyRefresh ? "正在强制重新获取正文…" : "正在检查门户…") : "正在更新订阅…";
         busy = true;
         updateBusy();
         network.execute(() -> {
@@ -488,7 +492,7 @@ public class ReaderActivity extends Activity {
                         }
                     }
                     CampusSyncEngine.Result result = CampusSyncEngine.syncPage(
-                            this, p, request, false, this::isDestroyed,
+                            this, p, request, false, forceBodyRefresh, this::isDestroyed,
                             (completed, total) -> refreshUi(requestId, p, () -> {
                                 portalVerified = true;
                                 CampusApplication.auth().clearPortalAuthenticationRequired();

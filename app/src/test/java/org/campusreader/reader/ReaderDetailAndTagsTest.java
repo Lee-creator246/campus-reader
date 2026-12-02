@@ -155,15 +155,16 @@ public class ReaderDetailAndTagsTest {
         assertEquals("取消稍后读",laterButton.getContentDescription());
         assertEquals("未读",readButton.getText().toString());
 
-        // Open article menu and verify images and attachments entries are present.
+        // Open article menu and verify images, attachments, and force-refetch entries are present even when cached.
         root.findViewById(R.id.reader_btn_more).performClick();
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         AlertDialog moreDialog=ShadowAlertDialog.getLatestAlertDialog();
         assertNotNull(moreDialog);
         ListView menuList=moreDialog.getListView();
-        assertEquals(6,menuList.getCount());
+        assertEquals(7,menuList.getCount());
         assertEquals("查看图片（1）",menuList.getItemAtPosition(4));
         assertEquals("附件（1）",menuList.getItemAtPosition(5));
+        assertEquals("重新获取正文",menuList.getItemAtPosition(6));
         menuList.performItemClick(menuList.getChildAt(5),5,5);
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         AlertDialog attachDialog=ShadowAlertDialog.getLatestAlertDialog();

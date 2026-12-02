@@ -411,4 +411,30 @@ public class ReaderListControllerTest {
 
         controller.pause().stop().destroy();
     }
+
+    @Test public void readingActionsIncludeForceBodyRefreshForCampusSource() throws Exception {
+        ActivityController<ReaderActivity> controller = Robolectric.buildActivity(ReaderActivity.class).setup();
+        ReaderActivity activity = controller.get();
+        drain(activity);
+
+        Toolbar toolbar = activity.findViewById(R.id.reader_toolbar);
+        assertNotNull(toolbar);
+        toolbar.getMenu().performIdentifierAction(1, 0);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        PopupWindow popup = Shadows.shadowOf(app).getLatestPopupWindow();
+        assertNotNull(popup);
+        popup.getContentView().findViewById(R.id.reader_item_settings).performClick();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+        assertNotNull(dialog);
+        ListView items = dialog.getListView();
+        assertEquals(5, items.getCount());
+        assertEquals("刷新通知", items.getItemAtPosition(0));
+        assertEquals("强制重新获取本页正文", items.getItemAtPosition(1));
+        dialog.dismiss();
+
+        controller.pause().stop().destroy();
+    }
 }

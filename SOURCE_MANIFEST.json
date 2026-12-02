@@ -123,6 +123,7 @@
   "app/src/test/java/org/campusreader/reader/CampusNoticeStoreConcurrencyTest.java": "913895e0fbc11daa12b251b1708646c64487d5ed8f141f73a8c9f517b965f577",
   "app/src/test/java/org/campusreader/reader/DatabaseTestContext.java": "deea52c63885c3ffae9cb1d9ab5fbd0ad703ef18b4de4a3d6668c19ec03c577a",
   "app/src/test/java/org/campusreader/reader/MediaShareRevisionTest.java": "6fadbe364738335a5b2a106f5e2ab325b7e41c9251c308493c53160959bccbd1",
+  "app/src/test/java/org/campusreader/reader/NoticeRefreshPlanTest.java": "85c429ff01fd32707b4fa63dee8992793071c23b08339074263c9d2e34585ba3",
   "app/src/test/java/org/campusreader/reader/NoticeRemindersTest.java": "fe56319ce0f3cd3b2d42b005063b86da522d6545336da2baad57e3b5f52ddf52",
   "app/src/test/java/org/campusreader/reader/NotificationDecisionTest.java": "7391a0977aa5403ceb2a5dfe49f1a5671d2fd7dd9ab4fdc4ed9996854bea0be4",
   "app/src/test/java/org/campusreader/reader/NotificationHistoryTest.java": "f8264bb2b076bd2b5d1b02b3c3c34b9d80a196e3f03334c5909007aadb1672a1",

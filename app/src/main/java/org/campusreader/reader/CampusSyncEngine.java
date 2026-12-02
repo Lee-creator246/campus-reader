@@ -41,11 +41,14 @@ public final class CampusSyncEngine {
     public static SyncGate.Lease tryAcquire(String profile){return SyncGate.tryAcquire(profile);}
     public static String currentProfile(){String p=PortalAccess.currentProfile();return "local".equals(p)?"":p;}
     public static Result syncPage(Context context,String profile,CampusPortalParser.MoreRequest request,boolean background,CancelCheck cancel){
-        return syncPage(context,profile,request,background,cancel,null);
+        return syncPage(context,profile,request,background,false,cancel,null);
     }
     public static Result syncPage(Context context,String profile,CampusPortalParser.MoreRequest request,boolean background,CancelCheck cancel,ProgressListener progress){
+        return syncPage(context,profile,request,background,false,cancel,progress);
+    }
+    public static Result syncPage(Context context,String profile,CampusPortalParser.MoreRequest request,boolean background,boolean forceBodyRefresh,CancelCheck cancel,ProgressListener progress){
         if(Looper.myLooper()==Looper.getMainLooper())throw new IllegalStateException("Sync must run on a worker thread");
-        Result result=performSync(context,profile,request,background,cancel,progress);
+        Result result=performSync(context,profile,request,background,forceBodyRefresh,cancel,progress);
         // Include short-circuits (busy, offline, no cookie, cancelled), not just downloaded pages.
         new ReaderPreferences(context).recordResult(result);
         NotificationHistory.refresh(context,result,background);
@@ -53,7 +56,7 @@ public final class CampusSyncEngine {
         if(profile!=null&&profile.equals(currentProfile())&&!result.insertedKeys.isEmpty())AiAutoSummaries.enqueueNew(context,profile,result.insertedKeys);
         return result;
     }
-    private static Result performSync(Context context,String profile,CampusPortalParser.MoreRequest request,boolean background,CancelCheck cancel,ProgressListener progress){
+    private static Result performSync(Context context,String profile,CampusPortalParser.MoreRequest request,boolean background,boolean forceBodyRefresh,CancelCheck cancel,ProgressListener progress){
         if(profile!=null&&profile.startsWith("campus:")&&!PortalAccess.isReady(context))PortalAccess.probe(context);
         if(profile==null||!profile.startsWith("campus:"))return result(Status.NO_PROFILE,profile,0,0,0,0,request);
         SyncGate.Lease lease=tryAcquire(profile);
@@ -92,7 +95,7 @@ public final class CampusSyncEngine {
                     int completedBefore=saved+failed;
                     try {
                         CampusNotice listing=new CampusNotice(summary.key,summary.title,summary.publishedAtMillis,"",summary.originalUrl,Collections.emptyList(),Collections.emptyList());
-                        NoticeRefreshPlan.Content content=NoticeRefreshPlan.resolve(store.find(summary.key),listing,()->{
+                        NoticeRefreshPlan.Content content=NoticeRefreshPlan.resolve(store.find(summary.key),listing,forceBodyRefresh,()->{
                             ReaderHttp.Response detail=ReaderHttp.get(summary.originalUrl,5*1024*1024,true,()->check(profile,generation,prefs,cancel,deadline)!=null);
                             return parser.parseDetail(detail.url,detail.status,detail.text()).notice;
                         });

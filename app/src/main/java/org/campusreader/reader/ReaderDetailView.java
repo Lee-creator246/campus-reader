@@ -274,10 +274,8 @@ final class ReaderDetailView {
             names.add("附件（" + notice.attachments.size() + "）");
             actions.add(() -> showAttachments(notice));
         }
-        if (!cached.bodyCached) {
-            names.add("重新获取正文");
-            actions.add(() -> refetchBody(cached));
-        }
+        names.add("重新获取正文");
+        actions.add(() -> refetchBody(cached));
         new AlertDialog.Builder(activity)
                 .setItems(names.toArray(new String[0]), (d, index) -> actions.get(index).run())
                 .setNegativeButton("返回", null)

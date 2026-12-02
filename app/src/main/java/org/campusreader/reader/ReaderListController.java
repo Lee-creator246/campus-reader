@@ -784,14 +784,23 @@ final class ReaderListController {
     }
 
     private void showLocalReadingActions() {
+        List<String> labels = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        labels.add("刷新通知");
+        actions.add(() -> activity.refresh(false));
+        if (CampusPortalParser.SOURCE.equals(activity.source)) {
+            labels.add("强制重新获取本页正文");
+            actions.add(() -> activity.refresh(false, true));
+        }
+        labels.add("搜索与标签筛选");
+        actions.add(this::showFilterDialog);
+        labels.add("清除当前筛选");
+        actions.add(this::clearFilters);
+        labels.add("阅读与缓存设置");
+        actions.add(activity::openSettings);
         new AlertDialog.Builder(activity)
                 .setTitle("阅读设置")
-                .setItems(new String[]{"刷新通知", "搜索与标签筛选", "清除当前筛选", "阅读与缓存设置"}, (d, i) -> {
-                    if (i == 0) activity.refresh(false);
-                    else if (i == 1) showFilterDialog();
-                    else if (i == 2) clearFilters();
-                    else activity.openSettings();
-                })
+                .setItems(labels.toArray(new String[0]), (d, i) -> actions.get(i).run())
                 .setNegativeButton("返回", null)
                 .show();
     }
