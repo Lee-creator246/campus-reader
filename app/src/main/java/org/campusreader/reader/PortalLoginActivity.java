@@ -44,7 +44,7 @@ public class PortalLoginActivity extends Activity {
     private PortalCredentialStore.Credentials pending;
     private boolean pendingRemember;
     private PortalCredentialStore.Credentials launchCredentials;private boolean launchRemember;
-    private final Runnable deadline=()->{if(!closed){setStatus("门户恢复超时，可返回缓存后手动重试。");if(automatic||!resumed){releaseResources();if(!isFinishing())finish();}}};
+    private final Runnable deadline=()->{if(!closed){setStatus("门户恢复超时，可返回缓存后手动重试。");if(automatic)finish();}};
     private final Runnable backgroundTimeout=()->{if(!closed&&!resumed){releaseResources();if(!isFinishing())finish();}};
     @Override public void onCreate(Bundle state){
         super.onCreate(state);ScreenPrivacy.protect(getWindow());

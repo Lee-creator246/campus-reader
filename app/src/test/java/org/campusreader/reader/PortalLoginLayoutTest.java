@@ -128,4 +128,44 @@ public class PortalLoginLayoutTest {
             assertTrue(PortalSessionCoordinator.acquire(a,profile,false));
         }finally{a.onDestroy();PortalSessionCoordinator.finished(profile);org.campusreader.config.CampusSite.clear();PortalAccess.invalidate();}
     }
+    @Test public void deadlineDuringPauseDoesNotCloseEarlyBeforeBackgroundTimeout()throws Exception{
+        org.campusreader.config.CampusSite.install(org.campusreader.config.BuptPreset.profile());
+        PortalLoginActivity a=Robolectric.buildActivity(PortalLoginActivity.class).get();
+        String profile=MediaSafety.readerProfile("student-test");
+        try{
+            setField(a,"account","student-test");
+            setField(a,"site",org.campusreader.config.CampusSite.scopeId());
+            setField(a,"profile",profile);
+            ReaderPreferences prefs=new ReaderPreferences(a);
+            setField(a,"prefs",prefs);
+            setField(a,"generation",prefs.getPortalGeneration());
+            assertTrue(PortalSessionCoordinator.acquire(a,profile,false));
+            setField(a,"owned",true);
+            SyncGate.Lease lease=SyncGate.tryAcquire(profile);
+            assertNotNull(lease);
+            setField(a,"lease",lease);
+            java.lang.reflect.Method build=PortalLoginActivity.class.getDeclaredMethod("build");build.setAccessible(true);build.invoke(a);
+            setField(a,"resumed",true);setField(a,"pageLoaded",true);setField(a,"automatic",false);
+            android.os.Handler handler=(android.os.Handler)field(a,"handler");
+            Runnable deadline=(Runnable)field(a,"deadline");
+            handler.postDelayed(deadline,180_000L);
+
+            // Pause 10 seconds before the initial 180s deadline.
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(170_000L,java.util.concurrent.TimeUnit.MILLISECONDS);
+            a.onPause();
+            // When deadline fires 10s later, the page must stay open.
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(10_000L,java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertFalse(a.isFinishing());
+            assertTrue(SyncGate.isBusy());
+            // Still open 1 second before BACKGROUND_TIMEOUT_MS from onPause.
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(PortalLoginActivity.BACKGROUND_TIMEOUT_MS-11_000L,java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertFalse(a.isFinishing());
+            assertTrue(SyncGate.isBusy());
+            // Closes and releases locks once full BACKGROUND_TIMEOUT_MS has elapsed since onPause.
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(1_000L,java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertTrue(a.isFinishing());
+            assertFalse(SyncGate.isBusy());
+            assertTrue(PortalSessionCoordinator.acquire(a,profile,false));
+        }finally{a.onDestroy();PortalSessionCoordinator.finished(profile);org.campusreader.config.CampusSite.clear();PortalAccess.invalidate();}
+    }
 }
