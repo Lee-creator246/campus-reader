@@ -41,6 +41,17 @@ public final class RecommendationEngine {
         PreferenceProfile prefs=PreferenceProfile.load(context,profile);if(prefs.loadFailed||!prefs.themeAlerts)return "";
         for(String topic:topics(notice))if(prefs.topics.contains(topic))return "主题："+topic;return "";
     }
+    /** Literal terms that make a notice match priorityReason (explicit priority words plus enabled theme-alert topic terms). */
+    static List<String> priorityTerms(Context context,String profile,KeywordRules rules){
+        if(rules.loadFailed)return Collections.emptyList();
+        LinkedHashSet<String> terms=new LinkedHashSet<>();
+        if(rules.hasPriority())terms.addAll(rules.priorityWords);
+        PreferenceProfile prefs=PreferenceProfile.load(context,profile);
+        if(!prefs.loadFailed&&prefs.themeAlerts){
+            for(int i=0;i<TOPICS.size();i++)if(prefs.topics.contains(TOPICS.get(i)))Collections.addAll(terms,TERMS[i]);
+        }
+        return new ArrayList<>(terms);
+    }
     static final class Decision {final int score;final String reason;Decision(int score,String reason){this.score=score;this.reason=reason;}}
     static Decision decision(CachedNotice row,PreferenceProfile prefs,KeywordRules rules,Map<String,Integer> feedback,long now){
         if(rules.loadFailed)return new Decision(Integer.MIN_VALUE,"规则暂时无法读取");

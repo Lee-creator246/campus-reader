@@ -7,9 +7,11 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.TextView;
 import org.campusreader.config.CampusSite;
+import org.campusreader.notices.CachedNotice;
 import org.campusreader.notices.CampusNotice;
 import org.campusreader.notices.CampusNoticeStore;
 import org.campusreader.notices.NoticeKey;
+import org.campusreader.notices.NoticeQuery;
 import org.campusreader.notices.NoticeTag;
 import org.campusreader.portal.CampusPortalParser;
 import org.json.JSONArray;
@@ -193,6 +195,67 @@ public class ReaderDrawerAndSubscriptionsTest {
         manager.manageSubscriptions();
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         assertEquals("尚无本地 RSS / Atom 订阅",ShadowToast.getTextOfLatestToast());
+
+        controller.pause().stop().destroy();
+    }
+
+    @Test public void drawerFocusedCountMatchesPriorityKeywordsAndThemeAlertsAndRespectsBlocks()throws Exception{
+        long now=System.currentTimeMillis();
+        NoticeKey titleMatch=CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE,"focus-title");
+        NoticeKey bodyMatch=CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE,"focus-body");
+        NoticeKey themeMatch=CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE,"focus-theme");
+        NoticeKey blockedPriority=CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE,"focus-blocked");
+        NoticeKey readPriority=CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE,"focus-read");
+        NoticeKey plain=CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE,"focus-plain");
+        try(CampusNoticeStore store=new CampusNoticeStore(app,profile)){
+            store.upsert(java.util.Arrays.asList(
+                    new CampusNotice(titleMatch,"关于选课时间安排",now,"<p>常规通知</p>","http://portal.example.org/info/f1",Collections.emptyList(),Collections.emptyList()),
+                    new CampusNotice(bodyMatch,"学院通用说明",now,"<p>请前往重点实验室报到</p>","http://portal.example.org/info/f2",Collections.emptyList(),Collections.emptyList()),
+                    new CampusNotice(themeMatch,"关于奖学金评选的通知",now,"<p>请按时申报</p>","http://portal.example.org/info/f3",Collections.emptyList(),Collections.emptyList()),
+                    new CampusNotice(blockedPriority,"选课培训广告推送",now,"<p>推广信息</p>","http://portal.example.org/info/f4",Collections.emptyList(),Collections.emptyList()),
+                    new CampusNotice(readPriority,"选课补退选通知",now,"<p>已读内容</p>","http://portal.example.org/info/f5",Collections.emptyList(),Collections.emptyList()),
+                    new CampusNotice(plain,"校园风光摄影展",now,"<p>欢迎参观</p>","http://portal.example.org/info/f6",Collections.emptyList(),Collections.emptyList())
+            ),now);
+            store.setRead(readPriority,true);
+        }
+
+        KeywordRules rules=new KeywordRules(
+                true,Collections.singletonList("广告"),
+                true,java.util.Arrays.asList("选课","实验室"));
+        assertTrue(rules.save(app,profile));
+        assertTrue(PreferenceProfile.create(Collections.singletonList("奖助评优"),"本科生",false,true).save(app,profile));
+
+        // Verify SQL count matches per-notice priorityReason evaluation exactly.
+        try(CampusNoticeStore store=new CampusNoticeStore(app,profile)){
+            long expected=0;
+            for(CachedNotice item:store.query(rules.apply(NoticeQuery.builder(CampusPortalParser.SOURCE).unreadOnly(true).page(1000,0),false).build())){
+                if(!RecommendationEngine.priorityReason(app,profile,item,rules).isEmpty())expected++;
+            }
+            List<String> terms=RecommendationEngine.priorityTerms(app,profile,rules);
+            long sqlCount=store.countUnreadMatchingAny(CampusPortalParser.SOURCE,rules.blockedWords,terms);
+            assertEquals(3,expected);
+            assertEquals(expected,sqlCount);
+        }
+
+        ActivityController<ReaderActivity> controller=Robolectric.buildActivity(ReaderActivity.class).setup();
+        ReaderActivity activity=controller.get();
+        drain(activity);
+
+        View drawerRoot=activity.findViewById(R.id.reader_drawer_content);
+        View priorityRow=findByDescription(drawerRoot,"重点关注");
+        assertNotNull(priorityRow);
+        assertEquals("3",((TextView)priorityRow.findViewById(R.id.reader_textCount)).getText().toString());
+
+        // Without priority keywords or theme alerts, priorityTerms is empty and drawer badge clears.
+        assertTrue(KeywordRules.empty().save(app,profile));
+        assertTrue(PreferenceProfile.create(Collections.emptySet(),"未选择",false,false).save(app,profile));
+        assertTrue(RecommendationEngine.priorityTerms(app,profile,KeywordRules.empty()).isEmpty());
+        activity.keywordRules=KeywordRules.load(app,profile);
+        activity.drawer.populate();
+        drain(activity);
+        View clearedRow=findByDescription(activity.findViewById(R.id.reader_drawer_content),"重点关注");
+        assertNotNull(clearedRow);
+        assertEquals("",((TextView)clearedRow.findViewById(R.id.reader_textCount)).getText().toString());
 
         controller.pause().stop().destroy();
     }

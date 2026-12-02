@@ -2,10 +2,15 @@ package org.campusreader.reader;
 
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.os.Looper;
+import android.util.LruCache;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.HeaderViewListAdapter;
+import android.widget.ImageView;
+import android.widget.ListAdapter;
 import android.widget.ListView;
 import android.widget.PopupWindow;
 import android.widget.TextView;
@@ -306,6 +311,103 @@ public class ReaderListControllerTest {
             ListView list = (ListView) listField.get(activity);
             assertNotNull(list.getAdapter().getView(0, null, list));
         }
+
+        controller.pause().stop().destroy();
+    }
+
+    @Test public void adapterReusesConvertViewAndRebindsAcrossViewModes() throws Exception {
+        long now = System.currentTimeMillis();
+        String imgA = "http://portal.example.org/img/a.png";
+        String imgB = "http://portal.example.org/img/b.png";
+        try (CampusNoticeStore store = new CampusNoticeStore(app, profile)) {
+            store.upsert(Arrays.asList(
+                    new CampusNotice(
+                            CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE, "img-notice-1"),
+                            "带图通知一",
+                            now + 2000L,
+                            "<p>带图正文一</p>",
+                            "http://portal.example.org/info/img-1",
+                            Collections.singletonList(imgA),
+                            Collections.emptyList()),
+                    new CampusNotice(
+                            CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE, "img-notice-2"),
+                            "带图通知二",
+                            now + 1000L,
+                            "<p>带图正文二</p>",
+                            "http://portal.example.org/info/img-2",
+                            Collections.singletonList(imgB),
+                            Collections.emptyList())),
+                    now);
+            store.setRead(CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE, "img-notice-2"), true);
+            store.setLater(CampusNoticeStore.summaryKey(CampusPortalParser.SOURCE, "img-notice-2"), true);
+        }
+
+        ActivityController<ReaderActivity> controller = Robolectric.buildActivity(ReaderActivity.class).setup();
+        ReaderActivity activity = controller.get();
+        drain(activity);
+
+        // Switch to "最新" so order is strictly deterministic by published_ms DESC.
+        clickTab(activity, "最新");
+
+        Field listField = ReaderActivity.class.getDeclaredField("list");
+        listField.setAccessible(true);
+        Field thumbsField = ReaderListController.class.getDeclaredField("thumbnails");
+        thumbsField.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        LruCache<String, Bitmap> thumbs = (LruCache<String, Bitmap>) thumbsField.get(activity.listController);
+
+        // 1. In "list" mode, convertView is reused and bound read/later/title state updates cleanly.
+        activity.listController.setViewMode("list");
+        drain(activity);
+        ListView list = (ListView) listField.get(activity);
+        ListAdapter wrapped = ((HeaderViewListAdapter) list.getAdapter()).getWrappedAdapter();
+        assertEquals(3, wrapped.getViewTypeCount());
+        assertEquals(0, wrapped.getItemViewType(0));
+        View row0 = wrapped.getView(0, null, list);
+        assertEquals("带图通知一", ((TextView) row0.findViewById(R.id.reader_content_txt)).getText().toString());
+        assertEquals(ReaderUi.INK, ((TextView) row0.findViewById(R.id.reader_content_txt)).getCurrentTextColor());
+        assertEquals(View.GONE, row0.findViewById(R.id.reader_image_star_lg).getVisibility());
+
+        View reusedRow1 = wrapped.getView(1, row0, list);
+        assertSame(row0, reusedRow1);
+        assertEquals("带图通知二", ((TextView) reusedRow1.findViewById(R.id.reader_content_txt)).getText().toString());
+        assertEquals(ReaderUi.MUTED, ((TextView) reusedRow1.findViewById(R.id.reader_content_txt)).getCurrentTextColor());
+        assertEquals(View.VISIBLE, reusedRow1.findViewById(R.id.reader_image_star_lg).getVisibility());
+
+        // 2. In "magazine" and "card" modes with cached bitmaps, same-type convertView is reused and mismatched type re-inflates.
+        Bitmap bmpA = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888);
+        Bitmap bmpB = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888);
+        thumbs.put(profile + "|magazine|" + imgA, bmpA);
+        thumbs.put(profile + "|magazine|" + imgB, bmpB);
+        thumbs.put(profile + "|card|" + imgA, bmpA);
+        thumbs.put(profile + "|card|" + imgB, bmpB);
+
+        activity.listController.setViewMode("magazine");
+        drain(activity);
+        list = (ListView) listField.get(activity);
+        wrapped = ((HeaderViewListAdapter) list.getAdapter()).getWrappedAdapter();
+        assertEquals(1, wrapped.getItemViewType(0));
+        assertEquals(1, wrapped.getItemViewType(1));
+        assertEquals(0, wrapped.getItemViewType(2));
+        View mag0 = wrapped.getView(0, null, list);
+        assertNotNull(mag0.findViewById(R.id.reader_photo_preview));
+        View mag1 = wrapped.getView(1, mag0, list);
+        assertSame(mag0, mag1);
+        assertEquals("带图通知二", ((TextView) mag1.findViewById(R.id.reader_content_txt)).getText().toString());
+        assertNotNull(((ImageView) mag1.findViewById(R.id.reader_photo_preview)).getDrawable());
+
+        activity.listController.setViewMode("card");
+        drain(activity);
+        list = (ListView) listField.get(activity);
+        wrapped = ((HeaderViewListAdapter) list.getAdapter()).getWrappedAdapter();
+        assertEquals(2, wrapped.getItemViewType(0));
+        assertEquals(2, wrapped.getItemViewType(1));
+        View card0 = wrapped.getView(0, row0, list);
+        assertNotSame(row0, card0);
+        assertNotNull(card0.findViewById(R.id.reader_photo_preview));
+        View card1 = wrapped.getView(1, card0, list);
+        assertSame(card0, card1);
+        assertEquals("带图通知二", ((TextView) card1.findViewById(R.id.reader_content_txt)).getText().toString());
 
         controller.pause().stop().destroy();
     }

@@ -49,7 +49,9 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TimeZone;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 
 /** Notice list UI, home discovery/topic bars, search/filter controls, preview sheet, and cache loading. */
@@ -57,12 +59,16 @@ final class ReaderListController {
     private static final int BLUE = ReaderUi.BLUE;
     private static final int INK = ReaderUi.INK;
     private static final int MUTED = ReaderUi.MUTED;
+    private static final int TYPE_LIST = 0;
+    private static final int TYPE_MAGAZINE = 1;
+    private static final int TYPE_CARD = 2;
 
     private final ReaderActivity activity;
     private final List<CachedNotice> rows = new ArrayList<>();
     private final Map<NoticeKey, String> summarySnippets = new HashMap<>();
     private final Map<NoticeKey, String> recommendationReasons = new HashMap<>();
     private final Map<NoticeKey, String> topicLabels = new HashMap<>();
+    private final Set<String> inFlightThumbnails = Collections.newSetFromMap(new ConcurrentHashMap<>());
     private final LruCache<String, Bitmap> thumbnails = new LruCache<String, Bitmap>(4 * 1024 * 1024) {
         @Override protected int sizeOf(String key, Bitmap value) {
             return value.getByteCount();
@@ -277,6 +283,7 @@ final class ReaderListController {
         closePreview();
         summarySnippets.clear();
         recommendationReasons.clear();
+        inFlightThumbnails.clear();
         rows.clear();
     }
 
@@ -304,6 +311,7 @@ final class ReaderListController {
     void destroy() {
         closePreview();
         cancelPendingSearch();
+        inFlightThumbnails.clear();
         thumbnails.evictAll();
     }
 
@@ -896,7 +904,85 @@ final class ReaderListController {
         });
     }
 
+    private static String thumbnailKey(String profile, String mode, String url) {
+        return profile + "|" + mode + "|" + url;
+    }
+
+    private void requestThumbnail(String imageKey, String p, String mode, String url, int token) {
+        if (!inFlightThumbnails.add(imageKey)) return;
+        activity.images.execute(() -> {
+            try {
+                if (token != activity.generation || activity.isDestroyed()) return;
+                byte[] bytes = activity.imageData(p, url);
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                int max = "card".equals(mode) ? 1000 : 300;
+                opts.inSampleSize = 1;
+                while (Math.max(bounds.outWidth, bounds.outHeight) / opts.inSampleSize > max * 2) {
+                    opts.inSampleSize *= 2;
+                }
+                Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+                if (bitmap != null) {
+                    thumbnails.put(imageKey, bitmap);
+                    activity.runOnUiThread(() -> {
+                        if (!activity.isDestroyed() && token == activity.generation
+                                && !activity.detailVisible && adapter != null) {
+                            adapter.notifyDataSetChanged();
+                        }
+                    });
+                }
+            } catch (Exception ignored) {
+            } finally {
+                inFlightThumbnails.remove(imageKey);
+            }
+        });
+    }
+
+    private static final class RowHolder {
+        final int viewType;
+        final View root;
+        final TextView title;
+        final TextView summary;
+        final TextView reason;
+        final TextView origin;
+        final TextView published;
+        final ImageView star;
+        final View offline;
+        final ImageView readIcon;
+        final ImageView image;
+        final View gradient;
+
+        RowHolder(View root, int viewType) {
+            this.root = root;
+            this.viewType = viewType;
+            this.title = root.findViewById(R.id.reader_content_txt);
+            this.summary = root.findViewById(R.id.reader_summary_txt);
+            this.reason = root.findViewById(R.id.reader_reason_txt);
+            this.origin = root.findViewById(R.id.reader_title_txt);
+            this.published = root.findViewById(R.id.reader_date);
+            this.star = root.findViewById(R.id.reader_image_star_lg);
+            this.offline = root.findViewById(R.id.reader_image_offline);
+            this.readIcon = root.findViewById(R.id.reader_image_read_lg);
+            this.image = root.findViewById(R.id.reader_photo_preview);
+            this.gradient = root.findViewById(R.id.reader_card_gradient);
+            if (origin != null) origin.setTextColor(MUTED);
+            if (published != null) published.setTextColor(MUTED);
+            if (star != null) {
+                star.setColorFilter(BLUE);
+                star.setContentDescription("稍后读");
+            }
+            if (offline != null) offline.setVisibility(View.GONE);
+            if (readIcon != null) readIcon.setColorFilter(ReaderUi.SURFACE);
+            if (viewType == TYPE_CARD && gradient != null) gradient.setVisibility(View.GONE);
+        }
+    }
+
     private final class NoticeAdapter extends BaseAdapter {
+        private final Typeface normalTypeface = Typeface.create("sans-serif", Typeface.NORMAL);
+        private final Typeface boldTypeface = Typeface.create("sans-serif", Typeface.BOLD);
+
         @Override public int getCount() {
             return rows.size();
         }
@@ -909,117 +995,90 @@ final class ReaderListController {
             return position;
         }
 
+        @Override public int getViewTypeCount() {
+            return 3;
+        }
+
+        @Override public int getItemViewType(int position) {
+            CachedNotice cached = rows.get(position);
+            String mode = activity.viewMode;
+            if ("list".equals(mode) || !cached.bodyCached || !cached.content.hasImage()) return TYPE_LIST;
+            String imageKey = thumbnailKey(activity.profile, mode, cached.content.imageUrls.get(0));
+            if (thumbnails.get(imageKey) == null) return TYPE_LIST;
+            return "card".equals(mode) ? TYPE_CARD : TYPE_MAGAZINE;
+        }
+
         @Override public View getView(int position, View reused, ViewGroup parent) {
             final CachedNotice cached = rows.get(position);
             final String mode = activity.viewMode;
             final String p = activity.profile;
             final int token = activity.generation;
-            FrameLayout holder = new FrameLayout(activity);
-            holder.setBackgroundColor(ReaderUi.SURFACE);
-            // A text row is always usable while its optional thumbnail is unavailable.
-            holder.addView(noticeRow(cached, "list", null), new FrameLayout.LayoutParams(-1, -2));
+            Bitmap known = null;
             if (!"list".equals(mode) && cached.bodyCached && cached.content.hasImage()) {
                 final String url = cached.content.imageUrls.get(0);
-                final String imageKey = p + "|" + mode + "|" + url;
-                Bitmap known = thumbnails.get(imageKey);
-                if (known != null) {
-                    holder.removeAllViews();
-                    holder.addView(noticeRow(cached, mode, known));
-                } else {
-                    activity.images.execute(() -> {
-                        try {
-                            if (token != activity.generation || activity.isDestroyed()) return;
-                            byte[] bytes = activity.imageData(p, url);
-                            BitmapFactory.Options bounds = new BitmapFactory.Options();
-                            bounds.inJustDecodeBounds = true;
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
-                            BitmapFactory.Options opts = new BitmapFactory.Options();
-                            int max = "card".equals(mode) ? 1000 : 300;
-                            opts.inSampleSize = 1;
-                            while (Math.max(bounds.outWidth, bounds.outHeight) / opts.inSampleSize > max * 2) {
-                                opts.inSampleSize *= 2;
-                            }
-                            Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
-                            if (bitmap != null) {
-                                thumbnails.put(imageKey, bitmap);
-                                activity.runOnUiThread(() -> {
-                                    if (!activity.isDestroyed() && token == activity.generation && !activity.detailVisible) {
-                                        holder.removeAllViews();
-                                        holder.addView(noticeRow(cached, mode, bitmap));
-                                    }
-                                });
-                            }
-                        } catch (Exception ignored) {}
-                    });
-                }
+                final String imageKey = thumbnailKey(p, mode, url);
+                known = thumbnails.get(imageKey);
+                if (known == null) requestThumbnail(imageKey, p, mode, url, token);
             }
-            return holder;
+            int viewType = known == null ? TYPE_LIST : ("card".equals(mode) ? TYPE_CARD : TYPE_MAGAZINE);
+            View row = reused;
+            RowHolder holder;
+            if (row != null && row.getTag() instanceof RowHolder
+                    && ((RowHolder) row.getTag()).viewType == viewType) {
+                holder = (RowHolder) row.getTag();
+            } else {
+                int layout = viewType == TYPE_CARD
+                        ? R.layout.reader_item_article_card
+                        : viewType == TYPE_MAGAZINE
+                                ? R.layout.reader_item_article_magazine
+                                : R.layout.reader_item_article_list;
+                row = activity.getLayoutInflater().inflate(layout, parent != null ? parent : list, false);
+                holder = new RowHolder(row, viewType);
+                row.setTag(holder);
+            }
+            bindRow(holder, cached, known, normalTypeface, boldTypeface);
+            return row;
         }
     }
 
-    private View noticeRow(CachedNotice cached, String mode, Bitmap bitmap) {
-        boolean card = "card".equals(mode);
-        int layout = card
-                ? R.layout.reader_item_article_card
-                : "magazine".equals(mode)
-                        ? R.layout.reader_item_article_magazine
-                        : R.layout.reader_item_article_list;
-        View row = activity.getLayoutInflater().inflate(layout, list, false);
-        TextView title = row.findViewById(R.id.reader_content_txt);
-        title.setText(cached.content.title);
-        title.setTextColor(cached.read ? MUTED : INK);
-        title.setTypeface(Typeface.create("sans-serif", cached.read ? Typeface.NORMAL : Typeface.BOLD));
-        TextView summary = row.findViewById(R.id.reader_summary_txt);
+    private void bindRow(RowHolder holder, CachedNotice cached, Bitmap bitmap, Typeface normal, Typeface bold) {
+        holder.title.setText(cached.content.title);
+        holder.title.setTextColor(cached.read ? MUTED : INK);
+        holder.title.setTypeface(cached.read ? normal : bold);
         String snippet = summarySnippets.get(cached.content.key);
-        if (summary != null) {
-            summary.setVisibility(snippet == null || snippet.isEmpty() ? View.GONE : View.VISIBLE);
-            summary.setText(snippet == null ? "" : "AI · " + snippet);
+        if (holder.summary != null) {
+            holder.summary.setVisibility(snippet == null || snippet.isEmpty() ? View.GONE : View.VISIBLE);
+            holder.summary.setText(snippet == null ? "" : "AI · " + snippet);
         }
-        TextView reason = row.findViewById(R.id.reader_reason_txt);
         String why = recommendationReasons.get(cached.content.key);
         String topics = topicLabels.get(cached.content.key);
         String personal = tagText(cached.tags);
         String explanation = (why == null ? (topics == null ? "" : topics) : why) + personal;
-        if (reason != null) {
-            reason.setVisibility(explanation.isEmpty() ? View.GONE : View.VISIBLE);
-            reason.setText(explanation);
+        if (holder.reason != null) {
+            holder.reason.setVisibility(explanation.isEmpty() ? View.GONE : View.VISIBLE);
+            holder.reason.setText(explanation);
         }
-        TextView origin = row.findViewById(R.id.reader_title_txt);
-        TextView published = row.findViewById(R.id.reader_date);
-        if (origin != null) {
-            origin.setText(CampusPortalParser.SOURCE.equals(cached.content.key.source) ? "校内通知" : "订阅");
-            origin.setTextColor(MUTED);
+        if (holder.origin != null) {
+            holder.origin.setText(CampusPortalParser.SOURCE.equals(cached.content.key.source) ? "校内通知" : "订阅");
         }
-        if (published != null) {
-            published.setText(ReaderActivity.date(cached.content.publishedAtMillis));
-            published.setTextColor(MUTED);
+        if (holder.published != null) {
+            holder.published.setText(ReaderActivity.date(cached.content.publishedAtMillis));
         }
-        ImageView star = row.findViewById(R.id.reader_image_star_lg);
-        if (star != null) {
-            star.setVisibility(cached.later ? View.VISIBLE : View.GONE);
-            star.setColorFilter(BLUE);
-            star.setContentDescription("稍后读");
+        if (holder.star != null) {
+            holder.star.setVisibility(cached.later ? View.VISIBLE : View.GONE);
         }
-        View offline = row.findViewById(R.id.reader_image_offline);
-        if (offline != null) offline.setVisibility(View.GONE);
-        ImageView readIcon = row.findViewById(R.id.reader_image_read_lg);
-        if (readIcon != null) {
-            readIcon.setVisibility(cached.read ? View.GONE : View.VISIBLE);
-            readIcon.setColorFilter(ReaderUi.SURFACE);
+        if (holder.readIcon != null) {
+            holder.readIcon.setVisibility(cached.read ? View.GONE : View.VISIBLE);
         }
-        ImageView image = row.findViewById(R.id.reader_photo_preview);
-        if (image != null && bitmap != null) image.setImageBitmap(bitmap);
-        if (card) {
-            View gradient = row.findViewById(R.id.reader_card_gradient);
-            if (gradient != null) gradient.setVisibility(View.GONE);
+        if (holder.image != null) {
+            holder.image.setImageBitmap(bitmap);
         }
-        row.setContentDescription(cached.content.title + "，"
+        holder.root.setContentDescription(cached.content.title + "，"
                 + ReaderActivity.date(cached.content.publishedAtMillis)
                 + (cached.read ? "，已读" : "，未读")
                 + (cached.later ? "，稍后读" : "")
-                + tagText(cached.tags));
+                + personal);
         // Long press opens a read-only preview with the same reading-state actions.
-        return row;
     }
 
     private static String tagText(List<NoticeTag> tags) {

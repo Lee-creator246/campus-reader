@@ -11,11 +11,11 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.core.view.GravityCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
-import org.campusreader.notices.CachedNotice;
 import org.campusreader.notices.CampusNoticeStore;
 import org.campusreader.notices.NoticeQuery;
 import org.campusreader.notices.NoticeTag;
 import org.campusreader.portal.CampusPortalParser;
+import java.util.Collections;
 import java.util.List;
 
 /** Navigation drawer presentation, async badge/tag loading, and connection status controls. */
@@ -264,12 +264,12 @@ final class ReaderDrawer {
     }
 
     private long focusedCount(CampusNoticeStore store, KeywordRules rules, String owner) {
-        long count = 0;
-        for (CachedNotice notice : store.query(rules.apply(
-                NoticeQuery.builder(CampusPortalParser.SOURCE).unreadOnly(true).page(1000, 0), false).build())) {
-            if (!RecommendationEngine.priorityReason(activity, owner, notice, rules).isEmpty()) count++;
-        }
-        return count;
+        List<String> terms = RecommendationEngine.priorityTerms(activity, owner, rules);
+        if (terms.isEmpty()) return 0;
+        return store.countUnreadMatchingAny(
+                CampusPortalParser.SOURCE,
+                rules.hasBlocked() ? rules.blockedWords : Collections.emptyList(),
+                terms);
     }
 
     private LinearLayout column() {

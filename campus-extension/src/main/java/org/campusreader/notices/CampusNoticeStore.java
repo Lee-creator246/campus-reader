@@ -124,6 +124,22 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
         db.beginTransactionNonExclusive();try{try(Cursor c=db.query("campus_notices",LIGHT_COLUMNS,selection.sql.toString(),selection.args(),null,null,"published_ms DESC,stable_id ASC,source ASC",query.offset+","+query.limit)){while(c.moveToNext())result.add(decode(db,c));}db.setTransactionSuccessful();return result;}finally{db.endTransaction();}
     }
     public long count(NoticeQuery query){Selection s=selection(query);try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM campus_notices WHERE "+s.sql,s.args())){c.moveToFirst();return c.getLong(0);}}
+    /** Counts unread notices matching any literal term while respecting blocked terms, without decoding rows. */
+    public long countUnreadMatchingAny(String source,Collection<String> blockedKeywords,Collection<String> anyTerms){
+        if(anyTerms==null||anyTerms.isEmpty())return 0;
+        LinkedHashSet<String> cleanAny=new LinkedHashSet<>();
+        for(String value:anyTerms){if(value==null)continue;String v=value.trim();if(!v.isEmpty())cleanAny.add(v);}
+        if(cleanAny.isEmpty())return 0;
+        Selection s=new Selection();
+        if(source!=null){s.sql.append(" AND source=?");s.values.add(NoticeKey.requireText(source,"source"));}
+        s.sql.append(" AND is_read=0");
+        if(blockedKeywords!=null){for(String value:blockedKeywords){if(value==null)continue;String v=value.trim();if(!v.isEmpty())term(s,v,true);}}
+        s.sql.append(" AND (");
+        boolean first=true;
+        for(String value:cleanAny){if(!first)s.sql.append(" OR ");literalTerm(s,value);first=false;}
+        s.sql.append(')');
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM campus_notices WHERE "+s.sql,s.args())){c.moveToFirst();return c.getLong(0);}
+    }
     /** Shares list/count rules without loading a body; page limit and offset do not affect membership. */
     public boolean matches(NoticeKey key,NoticeQuery query){Selection s=selection(query);s.sql.append(" AND source=? AND stable_id=?");Collections.addAll(s.values,keyArgs(key));try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM campus_notices WHERE "+s.sql+" LIMIT 1",s.args())){return c.moveToFirst();}}
     private static final class Selection{final StringBuilder sql=new StringBuilder("1=1");final List<String> values=new ArrayList<>();String[] args(){return values.toArray(new String[0]);}}
