@@ -17,7 +17,7 @@ import java.util.*;
 
 /** Account-scoped, shared worker-thread cache with WAL enabled. Migration and pruning never delete notice identities or flags. */
 public final class CampusNoticeStore extends SQLiteOpenHelper {
-    private static final int DATABASE_VERSION=4;
+    private static final int DATABASE_VERSION=5;
     private static final String KEY_WHERE="source=? AND stable_id=?";
     private static final String[] LIGHT_COLUMNS={"source","stable_id","title","published_ms","original_url","is_read","is_later","refreshed_ms","body_cached"};
     private static final String PROTECTED="(is_later=1 OR EXISTS(SELECT 1 FROM notice_tags nt WHERE nt.source=campus_notices.source AND nt.stable_id=campus_notices.stable_id))";
@@ -121,8 +121,10 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
         if(oldVersion<3){
         createSummaryTable(db);
         }
-        if(oldVersion<4){
-        createV4Tables(db);
+        // Version 4 was also used by the sealed 0.10 plugin build, whose AI tables were created only at run time.
+        // Every pre-5 database therefore gets the AI cache schema checked, created or rebuilt.
+        if(oldVersion<5){
+        repairAiSchema(db);
         }
     }
     private static void createSummaryTable(SQLiteDatabase db){
@@ -131,11 +133,32 @@ public final class CampusNoticeStore extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE notice_summaries (source TEXT NOT NULL,stable_id TEXT NOT NULL,content_hash TEXT NOT NULL,config_hash TEXT NOT NULL,result_json TEXT NOT NULL CHECK(length(CAST(result_json AS BLOB))<=16384),generated_ms INTEGER NOT NULL,PRIMARY KEY(source,stable_id),FOREIGN KEY(source,stable_id) REFERENCES campus_notices(source,stable_id) ON DELETE CASCADE)");
         db.execSQL("CREATE TRIGGER invalidate_notice_summary AFTER UPDATE OF title,body_html,body_text,body_cached ON campus_notices WHEN NEW.title<>OLD.title OR NEW.body_html<>OLD.body_html OR NEW.body_text<>OLD.body_text OR NEW.body_cached=0 BEGIN DELETE FROM notice_summaries WHERE source=NEW.source AND stable_id=NEW.stable_id; END");
     }
+    private static final String AI_ATTEMPTS_SQL="CREATE TABLE IF NOT EXISTS ai_attempts (source TEXT NOT NULL,stable_id TEXT NOT NULL,content_hash TEXT NOT NULL,state TEXT NOT NULL,owner TEXT NOT NULL,attempted_ms INTEGER NOT NULL,PRIMARY KEY(source,stable_id),FOREIGN KEY(source,stable_id) REFERENCES campus_notices(source,stable_id) ON DELETE CASCADE)";
+    private static final String AI_CORE_SQL="CREATE TABLE IF NOT EXISTS ai_core_summaries (source TEXT NOT NULL,stable_id TEXT NOT NULL,content_hash TEXT NOT NULL,config_hash TEXT NOT NULL,result_json TEXT NOT NULL CHECK(length(CAST(result_json AS BLOB))<=16384),generated_ms INTEGER NOT NULL,PRIMARY KEY(source,stable_id),FOREIGN KEY(source,stable_id) REFERENCES campus_notices(source,stable_id) ON DELETE CASCADE)";
+    private static final String AI_CORE_TRIGGER_SQL="CREATE TRIGGER IF NOT EXISTS invalidate_ai_core AFTER UPDATE OF title,body_html,body_text,body_cached ON campus_notices WHEN NEW.title<>OLD.title OR NEW.body_html<>OLD.body_html OR NEW.body_text<>OLD.body_text OR NEW.body_cached=0 BEGIN DELETE FROM ai_core_summaries WHERE source=NEW.source AND stable_id=NEW.stable_id; END";
     private static void createV4Tables(SQLiteDatabase db){
-        db.execSQL("CREATE TABLE IF NOT EXISTS ai_attempts (source TEXT NOT NULL,stable_id TEXT NOT NULL,content_hash TEXT NOT NULL,state TEXT NOT NULL,owner TEXT NOT NULL,attempted_ms INTEGER NOT NULL,PRIMARY KEY(source,stable_id),FOREIGN KEY(source,stable_id) REFERENCES campus_notices(source,stable_id) ON DELETE CASCADE)");
-        db.execSQL("CREATE TABLE IF NOT EXISTS ai_core_summaries (source TEXT NOT NULL,stable_id TEXT NOT NULL,content_hash TEXT NOT NULL,config_hash TEXT NOT NULL,result_json TEXT NOT NULL CHECK(length(CAST(result_json AS BLOB))<=16384),generated_ms INTEGER NOT NULL,PRIMARY KEY(source,stable_id),FOREIGN KEY(source,stable_id) REFERENCES campus_notices(source,stable_id) ON DELETE CASCADE)");
-        db.execSQL("CREATE TRIGGER IF NOT EXISTS invalidate_ai_core AFTER UPDATE OF title,body_html,body_text,body_cached ON campus_notices WHEN NEW.title<>OLD.title OR NEW.body_html<>OLD.body_html OR NEW.body_text<>OLD.body_text OR NEW.body_cached=0 BEGIN DELETE FROM ai_core_summaries WHERE source=NEW.source AND stable_id=NEW.stable_id; END");
+        db.execSQL(AI_ATTEMPTS_SQL);
+        db.execSQL(AI_CORE_SQL);
+        db.execSQL(AI_CORE_TRIGGER_SQL);
     }
+    /** AI tables only hold regenerable cache, so a missing or differently shaped object is (re)built; matching ones keep their rows. */
+    private static void repairAiSchema(SQLiteDatabase db){
+        ensureSchemaObject(db,"table","ai_attempts",AI_ATTEMPTS_SQL);
+        ensureSchemaObject(db,"table","ai_core_summaries",AI_CORE_SQL);
+        ensureSchemaObject(db,"trigger","invalidate_ai_core",AI_CORE_TRIGGER_SQL);
+    }
+    private static void ensureSchemaObject(SQLiteDatabase db,String type,String name,String createSql){
+        String actualType=null,actualSql=null;
+        try(Cursor c=db.rawQuery("SELECT type,sql FROM sqlite_master WHERE name=? COLLATE NOCASE",new String[]{name})){if(c.moveToFirst()){actualType=c.getString(0);actualSql=c.getString(1);}}
+        if(actualType!=null){
+            if(type.equals(actualType)&&normalizedDdl(createSql).equals(normalizedDdl(actualSql)))return;
+            String dropKind;
+            switch(actualType){case "table":dropKind="TABLE";break;case "view":dropKind="VIEW";break;case "index":dropKind="INDEX";break;case "trigger":dropKind="TRIGGER";break;default:throw new IllegalStateException("Unexpected schema object "+actualType);}
+            db.execSQL("DROP "+dropKind+" IF EXISTS \""+name+"\"");
+        }
+        db.execSQL(createSql);
+    }
+    private static String normalizedDdl(String sql){return sql==null?"":sql.replaceFirst("(?i)\\bIF\\s+NOT\\s+EXISTS\\b","").replaceAll("\\s+","").toLowerCase(Locale.ROOT);}
     public static NoticeKey summaryKey(String source,String stableId){if(source==null||source.length()>512||stableId==null||stableId.length()>8192)throw new IllegalArgumentException("Invalid notice identity");return NoticeKey.stored(source,stableId);}
     public SummaryInput summaryInput(NoticeKey key){SQLiteDatabase db=getReadableDatabase();db.beginTransactionNonExclusive();try{SummaryInput input=summaryInput(db,key);db.setTransactionSuccessful();return input;}finally{db.endTransaction();}}
     private static SummaryInput summaryInput(SQLiteDatabase db,NoticeKey key){
